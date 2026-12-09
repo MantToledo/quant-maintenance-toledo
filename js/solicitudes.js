@@ -6,11 +6,12 @@
 //  Las validaciones replican modFormulario.GuardarSolicitud de la Excel
 //  para que la importación no rechace ninguna solicitud validada.
 // =====================================================================
-import { h, toast, confirmar, comprimirFoto, fmtDate, fmtDateTime, pad2 } from './utils.js?v=1.0.0';
+import { h, toast, confirmar, comprimirFoto, fmtDate, fmtDateTime, pad2 } from './utils.js?v=1.0.2';
 import { DEF_PRIORIDADES, DEF_TIPOSSOL, DEF_TIPOSCOMPRA, DEF_UNIDADES, DEF_CENTROS, DEF_EQUIPOS, DEF_PROVEEDORES,
-  OT_FIJA, COMPRA_FIJA, esOTReal, MAX_FOTOS_LINEA, DIAS_CONSERVAR_FOTOS } from './sol-data.js?v=1.0.0';
-import { tr } from './i18n.js?v=1.0.0';
-import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.0';
+  OT_FIJA, COMPRA_FIJA, esOTReal, MAX_FOTOS_LINEA, DIAS_CONSERVAR_FOTOS } from './sol-data.js?v=1.0.2';
+import { tr } from './i18n.js?v=1.0.2';
+import { pdfSolicitud } from './pdf.js?v=1.0.2';
+import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.2';
 
 function verFoto(src) {
   const ov = h('div', { class: 'visor', onclick: () => ov.remove() }, h('img', { src }), h('div', { class: 'muted' }, 'Toque para cerrar'));
@@ -201,7 +202,7 @@ export function crearModuloSolicitudes(ctx) {
     if (!F) await recuperar();
     if (param === 'nueva' || F) return formulario();
     // Todas las situaciones; rechazadas y anuladas se ven 15 días y las entregadas 7 días. El resto, en Historial.
-    const todas = await S.db.solicitudesUsuario(S.user.usuario);
+    const todas = (await S.db.solicitudesUsuario(S.user.usuario)).filter(x => !x.ocultaTecnico);
     const mias = todas.filter(visibleEnLista).sort(ordenReciente);
     const ocultas = todas.length - mias.length;
     return h('div', {},
@@ -226,7 +227,7 @@ export function crearModuloSolicitudes(ctx) {
   };
   const enFiltro = (x, f) => f === 'todas' || (f === 'anulada' ? ['anulada', 'anuladaExcel'].includes(situacion(x)) : situacion(x) === f);
   async function historial() {
-    const todas = (await S.db.solicitudesUsuario(S.user.usuario)).sort(ordenReciente);
+    const todas = (await S.db.solicitudesUsuario(S.user.usuario)).filter(x => !x.ocultaTecnico).sort(ordenReciente);
     const cont = h('div', {});
     const chipsF = h('div', { class: 'chips filtros' });
     const buscar = h('input', { type: 'search', value: textoHist, placeholder: 'Buscar: código, SOL, OT, equipo, descripción, referencia…', oninput: e => { textoHist = e.target.value; pintarH(); } });
@@ -287,7 +288,7 @@ export function crearModuloSolicitudes(ctx) {
   }
 
   function rechazadaReciente(x) {
-    if (x.estado !== 'rechazada') return false;
+    if (x.estado !== 'rechazada' || x.ocultaTecnico) return false;
     const t = Date.parse(x.validadoEn || x.editadoEn || x.creado || '');
     return Number.isFinite(t) && Date.now() - t < 7 * 864e5;
   }
@@ -312,7 +313,11 @@ export function crearModuloSolicitudes(ctx) {
             s.estado === 'pendiente' ? h('button', { class: 'btn-sec btn-peq', onclick: async () => {
               if (!confirmar('¿Anular esta solicitud?')) return;
               try { await S.db.actualizarSolicitud(s.id, { estado: 'anulada', anuladoEn: new Date().toISOString() }); toast('Solicitud anulada'); ctx.enrutar(); } catch (e) { toast(mensajeError(e), 'error'); }
-            } }, 'Anular') : null)));
+            } }, 'Anular') : null,
+            s.estado === 'rechazada' || s.estado === 'anulada' ? h('button', { class: 'btn-sec btn-peq', title: tr('Quitar de mi lista'), onclick: async () => {
+              if (!confirmar('¿Borrar esta solicitud de su lista? El supervisor la conserva en su historial.')) return;
+              try { await S.db.actualizarSolicitud(s.id, { ocultaTecnico: true, ocultaEn: new Date().toISOString() }); toast('Solicitud borrada de su lista'); ctx.enrutar(); } catch (e) { toast(mensajeError(e), 'error'); }
+            } }, '🗑 Borrar') : null)));
   }
 
   function formulario() {
@@ -437,8 +442,19 @@ export function crearModuloSolicitudes(ctx) {
     return h('div', {},
       h('div', { class: 'card' },
         h('div', { class: 'fila' }, h('div', { class: 'grow' }, h('h1', {}, s.codigo), h('div', { class: 'muted' }, `${s.tecnico} · ${fmtDateTime(s.creado)}`), etq(s.estado)),
-          h('button', { class: 'btn-sec btn-peq', onclick: () => { if (cambios && !confirmar('Hay cambios sin guardar. ¿Volver?')) return; navegar('#/sup/solicitudes'); } }, 'Volver')),
+          h('div', { class: 'col-btn' },
+            h('button', { class: 'btn-sec btn-peq', onclick: () => { if (cambios && !confirmar('Hay cambios sin guardar. ¿Volver?')) return; navegar('#/sup/solicitudes'); } }, 'Volver'),
+            h('button', { class: 'btn-peq', onclick: async e => {
+              e.target.disabled = true;
+              try {
+                const f = await pdfSolicitud(s);
+                ctx.pintar(ctx.vistaCompartir(f, { asunto: `Solicitud de material ${s.codigo} · ${s.tecnico}`,
+                  texto: `Solicitud de material ${s.codigo} · ${s.tecnico} · ${s.tipoSol} ${s.ot || ''} · ${s.equipo || ''} · ${(s.lineas || []).length} material(es)`,
+                  alFinalizar: () => ctx.enrutar(), textoFin: tr('◀ Volver a la solicitud') }));
+              } catch (x) { e.target.disabled = false; toast('Error al generar el PDF: ' + mensajeError(x), 'error'); }
+            } }, '📄 PDF / Enviar'))),
         s.motivo ? h('div', { class: 'aviso aviso-error' }, `Motivo de rechazo: ${s.motivo}`) : null,
+        s.ocultaTecnico ? h('div', { class: 'muted' }, `El técnico la borró de su lista el ${fmtDateTime(s.ocultaEn)}`) : null,
         s.validadoPor ? h('div', { class: 'muted' }, `Validada por ${s.validadoPor} · ${fmtDateTime(s.validadoEn)}`) : null),
       cont, err,
       editable ? h('div', { class: 'acciones-fila' },

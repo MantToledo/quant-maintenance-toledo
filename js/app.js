@@ -1,19 +1,19 @@
 // =====================================================================
 //  Quant Maintenance - Toledo · aplicación principal
 // =====================================================================
-import { APP_NOMBRE } from './config.js?v=1.0.0';
-const APP_VERSION = '1.0.0';   // versión de la app (config.js ya no la define)
-import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.0.0';
-import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.0.0';
+import { APP_NOMBRE } from './config.js?v=1.0.2';
+const APP_VERSION = '1.0.2';   // versión de la app (config.js ya no la define)
+import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.0.2';
+import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.0.2';
 import { h, toast, confirmar, isoWeek, weeksInYear, weekKey, asigId, rangoSemana, pad2, fmtDate, fmtDateTime,
-  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.0.0';
-import { crearModuloRCA } from './rca.js?v=1.0.0';
-import { crearModuloMas } from './mas.js?v=1.0.0';
-import { iniciarTraduccion, tr } from './i18n.js?v=1.0.0';
-import { crearModuloSolicitudes } from './solicitudes.js?v=1.0.0';
-import { crearModuloPartes } from './partes.js?v=1.0.0';
-import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.0';
-import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.0.0';
+  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.0.2';
+import { crearModuloRCA } from './rca.js?v=1.0.2';
+import { crearModuloMas } from './mas.js?v=1.0.2';
+import { iniciarTraduccion, tr } from './i18n.js?v=1.0.2';
+import { crearModuloSolicitudes } from './solicitudes.js?v=1.0.2';
+import { crearModuloPartes } from './partes.js?v=1.0.2';
+import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.2';
+import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.0.2';
 
 const S = { db: null, user: null, sucioC: false, sucioR: false, form: null, registro: null, envio: {} };
 // Borradores (ver borrador.js): se guardan en el móvil mientras se rellena.
@@ -43,7 +43,7 @@ const hoy = () => isoWeek();
 async function iniciar() {
   document.querySelector('.topbar .logo')?.addEventListener('click', () => { if (S.user) navegar('#/inicio'); });
   RCA = crearModuloRCA({ S, pintar, navegar, vistaCompartir, tabsSup, mensajeError });
-  SOL = crearModuloSolicitudes({ S, pintar, navegar, mensajeError, enrutar });
+  SOL = crearModuloSolicitudes({ S, pintar, navegar, mensajeError, enrutar, vistaCompartir });
   PAR = crearModuloPartes({ S, pintar, navegar, esSup, enrutar, mensajeError, vistaCompartir });
   MAS = crearModuloMas({ S, pintar, navegar, enrutar, esSup, SOL, PAR, APP_VERSION, vistaCuenta, vistaUsuarios, cerrarSesion });
   iniciarTraduccion();
@@ -233,19 +233,20 @@ async function vistaLogin(errInicial) {
   S.db.inicializado().then(inic => { if (!inic) cajaInicial.replaceWith(h('div', { class: 'card' }, h('h3', {}, 'Configuración inicial'),
     h('p', { class: 'muted' }, 'No existe ningún supervisor todavía. Cree el primero (solo se puede hacer una vez).'),
     h('button', { class: 'btn-verde btn-bloque', onclick: () => pintar(vistaPrimerSupervisor()) }, 'Crear primer supervisor'))); }).catch(() => {});
-  const u = h('input', { autocomplete: 'username', autocapitalize: 'none', placeholder: 'ej. jlumbreras' });
+  const u = h('input', { autocomplete: 'username', autocapitalize: 'none', placeholder: 'ej. rsouza (sin @)' });
   const p = h('input', { type: 'password', autocomplete: 'current-password' });
   const err = h('div', { class: 'error' }, errInicial || '');
   const btn = h('button', { class: 'btn-bloque', type: 'submit' }, 'Entrar');
   const form = h('form', { onsubmit: async e => {
     e.preventDefault(); err.textContent = ''; btn.disabled = true;
+    if (u.value.includes('@')) { err.textContent = 'Escriba solo su nombre de usuario (ej. rsouza), no un correo electrónico.'; btn.disabled = false; return; }
     try { await S.db.login(u.value.trim(), p.value); } catch (x) { err.textContent = mensajeError(x); }
     btn.disabled = false;
   } }, h('label', {}, 'Usuario'), u, h('label', {}, 'Contraseña'), p, btn, err);
   return h('div', { class: 'login' },
     h('div', { class: 'card' },
       h('img', { src: 'img/quant-logo-hd.png', class: 'logo-grande', alt: 'Quant' }),
-      h('h1', {}, APP_NOMBRE), h('p', { class: 'sub' }, '5S · Registro diario de mantenimiento'), form),
+      h('h1', {}, APP_NOMBRE), h('p', { class: 'sub' }, 'Material · Parte de turno · RCA'), form),
     cajaInicial,
     h('p', { class: 'muted', style: { textAlign: 'center' } }, `v${APP_VERSION}`));
 }

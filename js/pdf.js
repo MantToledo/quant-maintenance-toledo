@@ -1,10 +1,10 @@
 // =====================================================================
 //  Generación de PDF (jsPDF + AutoTable, en el propio móvil).
 // =====================================================================
-import { cargarImagen, fmtDate, fmtDateTime, rangoSemana, pad2, weeksInYear } from './utils.js?v=1.0.0';
-import { ZONAS, REGISTRO, ESCALA, MESES } from './data.js?v=1.0.0';
-import { APP_NOMBRE } from './config.js?v=1.0.0';
-import { envolverPDF } from './i18n.js?v=1.0.0';
+import { cargarImagen, fmtDate, fmtDateTime, rangoSemana, pad2, weeksInYear } from './utils.js?v=1.0.2';
+import { ZONAS, REGISTRO, ESCALA, MESES } from './data.js?v=1.0.2';
+import { APP_NOMBRE } from './config.js?v=1.0.2';
+import { envolverPDF } from './i18n.js?v=1.0.2';
 
 export const C = {
   azul: [0, 44, 95], verde: [0, 196, 107], rojo: [245, 63, 91], amarillo: [255, 220, 65],
@@ -357,6 +357,60 @@ export async function pdfPlanAcciones({ acciones, filtro }) {
   });
   pies(doc, 'Plan de acciones 5S');
   return aArchivo(doc, `Plan_acciones_5S_${new Date().toISOString().slice(0, 10)}.pdf`);
+}
+
+// --------------------------------------------------------------- SOLICITUD DE MATERIAL (supervisor → enviar)
+const EST_SOL = { pendiente: 'Pendiente de validar', validada: 'Validada · pendiente de importar', importada: 'Registrada en la Excel', rechazada: 'Rechazada', anulada: 'Anulada' };
+export async function pdfSolicitud(s) {
+  await precargarLogos();
+  const doc = nuevoDoc('portrait');
+  const W = 210;
+  cabecera(doc, 'Solicitud de material', s.codigo || '');
+  const filas = [['Técnico', s.tecnico || ''], ['Fecha', fmtDateTime(s.creado)], ['Estado', EST_SOL[s.estado] || s.estado || ''],
+    ['Tipo de solicitud', s.tipoSol || ''], ['OT/ID', s.otPendiente && !/^ES\d{7}$/.test(s.ot || '') ? 'Pendiente' : (s.ot || '')], ['Tipo de compra', s.tipoCompra || ''],
+    ['Prioridad', s.prioridad || ''], ['Centro de coste', s.cc || '—'], ['Equipo', s.equipo || ''], ['Observaciones', s.obs || '—']];
+  if (s.validadoPor) filas.push([s.estado === 'rechazada' ? 'Rechazada por' : 'Validada por', `${s.validadoPor} · ${fmtDateTime(s.validadoEn)}`]);
+  if (s.motivo) filas.push(['Motivo del rechazo', s.motivo]);
+  if (s.importado?.sol?.length) filas.push(['Registro Excel', `${s.importado.sol.join(', ')}${s.statusExcel ? ' · ' + s.statusExcel : ''}${s.plazo ? ' · plazo ' + s.plazo : ''}${s.entregaReal ? ' · entregado ' + s.entregaReal : ''}`]);
+  if (s.reSolicitudDe) filas.push(['Re-solicitud de', s.reSolicitudDe]);
+  doc.autoTable({
+    startY: 26, theme: 'grid', margin: { left: 10, right: 10, bottom: 14 }, body: filas,
+    styles: { fontSize: 9.5, cellPadding: 1.8, lineColor: C.grisM, lineWidth: 0.2, textColor: C.negro },
+    columnStyles: { 0: { cellWidth: 42, fontStyle: 'bold', fillColor: C.grisL } },
+  });
+  const lin = s.lineas || [];
+  doc.autoTable({
+    startY: doc.lastAutoTable.finalY + 6, theme: 'grid', margin: { left: 10, right: 10, bottom: 14 },
+    head: [['#', 'Descripción', 'Referencia', 'Proveedor', 'Cant.', 'Unidad', 'Almacén', 'Fotos']],
+    body: lin.map((l, i) => [i + 1, l.descripcion || '', l.referencia || '', l.proveedor || '', String(l.cantidad ?? ''), l.unidad || '', String(l.cantAlm ?? ''), String((l.fotos || []).length || l.nFotos || '')]),
+    styles: { fontSize: 9, cellPadding: 1.8, lineColor: C.grisM, lineWidth: 0.2, textColor: C.negro, valign: 'middle' },
+    headStyles: { fillColor: C.azul, textColor: 255, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 8, halign: 'center' }, 4: { cellWidth: 14, halign: 'center' }, 5: { cellWidth: 16 }, 6: { cellWidth: 19, halign: 'center' }, 7: { cellWidth: 14, halign: 'center' } },
+  });
+  // Fotos (3 por fila)
+  let y = doc.lastAutoTable.finalY + 6;
+  const H = 297, ancho = (W - 20 - 8) / 3, alto = 55;
+  lin.forEach((l, i) => {
+    const fotos = l.fotos || [];
+    if (!fotos.length) return;
+    if (y + 8 + alto > H - 14) { doc.addPage(); y = 26; }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...C.azul);
+    doc.text(`Fotos · ${i + 1}. ${String(l.descripcion || '').slice(0, 80)}`, 10, y + 4); y += 7;
+    fotos.forEach((f, k) => {
+      if (k && k % 3 === 0) y += alto + 4;
+      if (y + alto > H - 14) { doc.addPage(); y = 26; }
+      const x = 10 + (k % 3) * (ancho + 4);
+      const r = Math.min(ancho / (f.w || 4), alto / (f.h || 3));
+      const w = (f.w || 4) * r, hh = (f.h || 3) * r;
+      try { doc.addImage(f.data, 'JPEG', x + (ancho - w) / 2, y + (alto - hh) / 2, w, hh, undefined, 'FAST'); } catch { }
+      doc.setDrawColor(...C.grisM); doc.setLineWidth(0.2); doc.rect(x, y, ancho, alto);
+    });
+    y += alto + 6;
+  });
+  const n = doc.getNumberOfPages();
+  for (let p = 2; p <= n; p++) { doc.setPage(p); cabecera(doc, 'Solicitud de material', s.codigo || ''); }
+  pies(doc, `Solicitud ${s.codigo || ''}`);
+  return aArchivo(doc, `Solicitud_${(s.codigo || 'material').replace(/[^\w-]+/g, '_')}.pdf`);
 }
 
 // --------------------------------------------------------------- PARTE DE TURNO (para firmar en papel)

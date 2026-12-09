@@ -62,7 +62,9 @@ service cloud.firestore {
       allow update: if supervisor()
         || (active() && resource.data.usuario == me().usuario && resource.data.estado == 'pendiente'
             && request.resource.data.estado == 'anulada'
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'anuladoEn']));
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'anuladoEn']))
+        || (active() && resource.data.usuario == me().usuario && resource.data.estado in ['rechazada', 'anulada']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ocultaTecnico', 'ocultaEn']));
       allow delete: if supervisor();
       match /fotos/{f} {
         allow read: if supervisor()
