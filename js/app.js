@@ -1,20 +1,20 @@
 // =====================================================================
 //  Quant Maintenance - Toledo · aplicación principal
 // =====================================================================
-import { APP_NOMBRE } from './config.js?v=1.0.3';
-const APP_VERSION = '1.0.3';   // versión de la app (config.js ya no la define)
-import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.0.3';
-import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.0.3';
+import { APP_NOMBRE } from './config.js?v=1.0.4';
+const APP_VERSION = '1.0.4';   // versión de la app (config.js ya no la define)
+import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.0.4';
+import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.0.4';
 import { h, toast, confirmar, isoWeek, weeksInYear, weekKey, asigId, rangoSemana, pad2, fmtDate, fmtDateTime,
-  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.0.3';
-import { crearModuloRCA } from './rca.js?v=1.0.3';
-import { crearModuloMas } from './mas.js?v=1.0.3';
-import { iniciarTraduccion, tr } from './i18n.js?v=1.0.3';
-import { crearModuloSolicitudes } from './solicitudes.js?v=1.0.3';
-import { crearModuloPartes } from './partes.js?v=1.0.3';
-import { crearModuloChecklists } from './checklists.js?v=1.0.3';
-import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.3';
-import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.0.3';
+  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.0.4';
+import { crearModuloRCA } from './rca.js?v=1.0.4';
+import { crearModuloMas } from './mas.js?v=1.0.4';
+import { iniciarTraduccion, tr } from './i18n.js?v=1.0.4';
+import { crearModuloSolicitudes } from './solicitudes.js?v=1.0.4';
+import { crearModuloPartes } from './partes.js?v=1.0.4';
+import { crearModuloChecklists } from './checklists.js?v=1.0.4';
+import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.4';
+import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.0.4';
 
 const S = { db: null, user: null, sucioC: false, sucioR: false, form: null, registro: null, envio: {} };
 // Borradores (ver borrador.js): se guardan en el móvil mientras se rellena.

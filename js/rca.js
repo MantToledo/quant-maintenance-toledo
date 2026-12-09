@@ -5,12 +5,12 @@
 //  En Firebase solo se guarda un registro mínimo (fecha, nivel, horas,
 //  área, equipo, componente, modo de falla, técnico) para estadísticas.
 // =====================================================================
-import { h, toast, confirmar, comprimirFoto, fmtDate, fmtDateTime, pad2 } from './utils.js?v=1.0.3';
-import { tr } from './i18n.js?v=1.0.3';
+import { h, toast, confirmar, comprimirFoto, fmtDate, fmtDateTime, pad2 } from './utils.js?v=1.0.4';
+import { tr } from './i18n.js?v=1.0.4';
 import { NIVELES, RCA_UMBRALES_DEF, AREAS, EQUIPOS, DISCIPLINAS, FRECUENCIAS, MODOS_FALLA, SINTOMAS, CAUSAS_PRIMARIAS,
-  ACCIONES_INMEDIATAS, TIPOS_RAIZ, MECANISMOS, ISHIKAWA, TIPOS_ACCION, SEGUIMIENTO_SEMANAS, AYUDA, PREGUNTAS, PREGUNTAS_FASE } from './rca-data.js?v=1.0.3';
-import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.3';
-import { pdfRCA } from './pdf-rca.js?v=1.0.3';
+  ACCIONES_INMEDIATAS, TIPOS_RAIZ, MECANISMOS, ISHIKAWA, TIPOS_ACCION, SEGUIMIENTO_SEMANAS, AYUDA, PREGUNTAS, PREGUNTAS_FASE } from './rca-data.js?v=1.0.4';
+import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.4';
+import { pdfRCA } from './pdf-rca.js?v=1.0.4';
 
 // Sugerencias "inteligentes" a partir del modo de falla
 const MECANISMO_POR_MODO = { 'Rotura': ['Sobrecarga', 'Fatiga'], 'Fisura / fatiga': ['Fatiga'], 'Corrosión': ['Corrosión'], 'Desgaste': ['Desgaste'],

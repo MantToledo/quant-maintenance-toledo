@@ -6,9 +6,9 @@
 //  plan de acciones y datos de envío. Las respuestas de los checklists,
 //  las fotos y el registro diario NO se guardan (solo van en el PDF).
 // =====================================================================
-import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.0.3';
-import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.0.3';
-import { GRUPOS_ROTACION } from './data.js?v=1.0.3';
+import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.0.4';
+import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.0.4';
+import { GRUPOS_ROTACION } from './data.js?v=1.0.4';
 
 const emailDe = u => `${u.trim().toLowerCase()}@${DOMINIO_USUARIOS}`;
 export const usuarioValido = u => /^[a-z0-9._-]{3,30}$/.test(u);

@@ -1236,6 +1236,7 @@ export const EN = {"MODO DEMOSTRACIÓN · los datos no se guardan · usuarios: s
 "Previsión si se cierran en Máximo":"Forecast if closed in Máximo",
 "El estado en Máximo es el del último export publicado desde la Excel. Cerrar OT, cargar horas y cerrar la semana se hace en Máximo y en la Excel (ordenador).":"The Máximo status is that of the last export published from the Excel. Closing WOs, booking hours and closing the week is done in Máximo and in the Excel (computer).",
 "Últimas semanas cerradas":"Last closed weeks",
+"REGISTRO DIARIO (BACTOFUGADORA / SOPLANTE)":"DAILY LOG (BACTOFUGE / BLOWER)",
 "Check list Bactofugadora y Soplante":"Bactofuge and Blower checklists",
 "Check list diario BACTOFUGADORA":"Daily BACTOFUGE checklist",
 "Check list SOPLANTE":"BLOWER checklist",

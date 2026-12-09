@@ -2,9 +2,9 @@
 //  PDF del RCA (nivel 2) y RCA+ (nivel 3). A4 vertical, logos Quant / Tgt / Ólvega,
 //  fotos insertadas al final de cada apartado.
 // =====================================================================
-import { C, logos, precargarLogos, nuevoDoc, logo, pies, aArchivo } from './pdf.js?v=1.0.3';
-import { fmtDate, fmtDateTime } from './utils.js?v=1.0.3';
-import { ISHIKAWA, SEGUIMIENTO_SEMANAS, NIVELES } from './rca-data.js?v=1.0.3';
+import { C, logos, precargarLogos, nuevoDoc, logo, pies, aArchivo } from './pdf.js?v=1.0.4';
+import { fmtDate, fmtDateTime } from './utils.js?v=1.0.4';
+import { ISHIKAWA, SEGUIMIENTO_SEMANAS, NIVELES } from './rca-data.js?v=1.0.4';
 
 // Helvetica estándar solo admite WinAnsi: se sustituyen flechas, emojis, etc.
 const WINANSI_EXTRA = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
