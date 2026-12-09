@@ -6,9 +6,9 @@
 //  plan de acciones y datos de envío. Las respuestas de los checklists,
 //  las fotos y el registro diario NO se guardan (solo van en el PDF).
 // =====================================================================
-import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.0.2';
-import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.0.2';
-import { GRUPOS_ROTACION } from './data.js?v=1.0.2';
+import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.0.3';
+import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.0.3';
+import { GRUPOS_ROTACION } from './data.js?v=1.0.3';
 
 const emailDe = u => `${u.trim().toLowerCase()}@${DOMINIO_USUARIOS}`;
 export const usuarioValido = u => /^[a-z0-9._-]{3,30}$/.test(u);
@@ -140,6 +140,11 @@ export async function crearFirebaseDB() {
       return (await fb.addDoc(col('acciones'), d)).id;
     },
     async borrarAccion(id) { await fb.deleteDoc(ref('acciones', id)); },
+    // ---- Registro diario Toledo (check lists Bactofugadora / Soplante)
+    async checksRango(c, desde, hasta) { return lista(fb.query(col(c), fb.where('fecha', '>=', desde), fb.where('fecha', '<=', hasta))); },
+    async leerCheck(c, id) { const d = await fb.getDoc(ref(c, id)); return d.exists() ? { id, ...d.data() } : null; },
+    async guardarCheck(c, id, datos) { if (id) { await fb.setDoc(ref(c, id), datos, { merge: true }); return id; } return (await fb.addDoc(col(c), datos)).id; },
+    async borrarCheck(c, id) { await fb.deleteDoc(ref(c, id)); },
   };
 }
 
@@ -179,6 +184,17 @@ export function crearDemoDB() {
       importado: { sol: ['SOL-01188'], en: iso(30) }, statusExcel: 'ENTREGADO', entregaReal: dmy(12), finalizado: true, sincronizadoEn: iso(12) }));
     sols.set('s5', base('APP-261122-1100-B004', 11, 'JUNTA TÓRICA 40X3 NBR', { estado: 'rechazada', motivo: 'Hay stock en almacén', validadoEn: iso(10) }));
     sols.set('s6', base('APP-261105-1200-B005', 28, 'FUSIBLE 10X38 4A', { estado: 'anulada', anuladoEn: iso(27) }));
+  }
+  // Registro diario Toledo de ejemplo: lecturas de esta semana hasta ayer
+  const checks = { chkBacto: new Map(), chkSoplante: new Map() };
+  {
+    const f = n => { const d = new Date(Date.now() - n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    for (let n = 6; n >= 1; n--) {
+      checks.chkBacto.set('b' + n, { tipo: 'bacto', fecha: f(n), hora: '07:30', horas: 5120 + (6 - n) * 16, nivel: 'OK', aspecto: n === 3 ? 'TURBIO' : 'OK', obs: n === 3 ? 'Aceite algo turbio, vigilar' : '',
+        usuario: 'jlumbreras', tecnico: 'Javier Lumbreras', creado: new Date().toISOString(), ...(n > 3 ? { importadoEn: new Date().toISOString() } : {}) });
+      checks.chkSoplante.set('p' + n, { tipo: 'soplante', fecha: f(n), hora: '15:30', soplante: 'B', horas: 162 + (6 - n) * 10, ruido: 'OK', tImp: 60 + n / 2, tEje: 62.2 - n / 10, tPin: 61 - n / 10,
+        pImp: 0.62, pAsp: -10, visual: 'OK', responsable: '217 (J.C)', obs: n === 2 ? 'Manómetro marca 0,1 bar por avería' : '', usuario: 'jlumbreras', tecnico: 'Javier Lumbreras', creado: new Date().toISOString() });
+    }
   }
   const rcas = [
     { rid: 'RCA-20261103-0815', nivel: 2, fecha: '2026-11-03', horas: 3.5, area: 'Envasadora', equipo: 'Envasadora', componente: 'Cinta de salida', modo: 'Desalineación', tecnico: 'David Ranea', usuario: 'dranea' },
@@ -304,6 +320,10 @@ export function crearDemoDB() {
       const id = 'a' + Date.now(); acciones.push({ ...copia(a), id }); return id;
     },
     async borrarAccion(id) { acciones = acciones.filter(a => a.id !== id); },
+    async checksRango(c, a, b) { return delay([...(checks[c] || new Map()).entries()].filter(([, r]) => r.fecha >= a && r.fecha <= b).map(([id, r]) => ({ id, ...copia(r) }))); },
+    async leerCheck(c, id) { const r = (checks[c] || new Map()).get(id); return delay(r ? { id, ...copia(r) } : null); },
+    async guardarCheck(c, id, d) { checks[c] ||= new Map(); const k = id || ('k' + Date.now()); checks[c].set(k, { ...(checks[c].get(k) || {}), ...copia(d) }); return k; },
+    async borrarCheck(c, id) { checks[c]?.delete(id); },
   };
 }
 

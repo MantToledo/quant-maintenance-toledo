@@ -376,3 +376,18 @@ input[type=time]::-webkit-date-and-time-value { text-align: left; }
 /* v1.7.2 · asignar OT desde Cierre de semana */
 .asignar-ot { margin-top: 8px; padding: 10px; border: 1px dashed var(--grisM, #ADAFAF); border-radius: 8px; }
 .asignar-ot select, .asignar-ot input[type=date] { width: 100%; }
+/* Toledo · registro diario (check lists) */
+.chk-linea.chk-nok { border-left: 4px solid var(--rojo); }
+.hoja-sop { padding: 12px; }
+.hoja-tit { font-weight: 700; color: var(--azulT); text-align: center; font-size: 15px; letter-spacing: .3px; margin-bottom: 8px; }
+.hoja-cab { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.hoja-cab > div { background: var(--grisL); border-radius: 8px; padding: 6px 8px; min-width: 0; }
+.hoja-cab span { display: block; font-size: 11px; color: var(--grisT); }
+.hoja-cab b { font-size: 16px; color: var(--azulT); }
+.t-sop { min-width: 720px; font-size: 13px; }
+.t-sop td.c { text-align: center; font-weight: 700; }
+.t-sop tr.nok td { background: var(--rojoS); }
+.t-sop tr.editable { cursor: pointer; }
+.t-sop tr.vacia td { color: var(--grisT); }
+.hoja-obs { margin-top: 8px; font-size: 13px; }
+.hoja-obs > div { padding: 2px 0; }

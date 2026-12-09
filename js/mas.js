@@ -4,8 +4,8 @@
 //  El correo de soporte NO va en el código: lo configura un supervisor
 //  en Más → Soporte (se guarda en config/envio.soporteCorreo).
 // =====================================================================
-import { h, toast, fmtDateTime } from './utils.js?v=1.0.2';
-import { idioma, setIdioma, IDIOMAS, tema, setTema, TEMAS, tr } from './i18n.js?v=1.0.2';
+import { h, toast, fmtDateTime } from './utils.js?v=1.0.3';
+import { idioma, setIdioma, IDIOMAS, tema, setTema, TEMAS, tr } from './i18n.js?v=1.0.3';
 
 const SOPORTE = { anio: 2026, dev: 'Rodrigo Souza' };
 const DOCS = [];   // Toledo: manuales pendientes (se añadirán en docs/)
@@ -178,6 +178,11 @@ export function crearModuloMas(ctx) {
       'El logo de Quant (arriba a la izquierda) vuelve siempre a Inicio. Su nombre (arriba a la derecha) abre Mi cuenta.',
       'Los botones "◀" de la parte superior vuelven a la pantalla anterior.',
       'Lo que rellena no se pierde al cambiar de pantalla: se guarda en el móvil hasta Finalizar o Cancelar (máximo 12 horas).'] },
+    { t: 'Registro diario · check lists', sup: false, p: [
+      'Inicio → Registro diario → elija Check list diario BACTOFUGADORA o Check list SOPLANTE.',
+      'Bactofugadora: fecha, hora, horas de trabajo del contador, nivel y aspecto del aceite. Si algo no está OK, escriba observaciones. Pulse Guardar.',
+      'Soplante: se ve la hoja de la semana como la de papel. "+ Nueva lectura": soplante, horas, ruido, temperaturas, presiones e inspección visual. Pulse Guardar lectura.',
+      'Puede corregir o borrar sus registros tocándolos, mientras el supervisor no los haya importado en la Excel ("En la Excel").'] },
     { t: 'RCA · análisis de causa raíz', sup: false, p: [
       'Indique inicio y fin del paro: la app propone RCA (desde 2 h) o RCA+ (desde 8 h).',
       'Defina el problema como un objeto + un defecto, pregunte "¿por qué?" varias veces y proponga acciones con responsable y fecha.',
@@ -223,6 +228,7 @@ export function crearModuloMas(ctx) {
   function pasosRecorrido() {
     const p = [
       { r: '#/inicio', s: '.tiles', t: 'Portada', x: 'Aquí están los apartados de trabajo. Toque una tarjeta para entrar.' },
+      { r: '#/inicio', s: '.tile[href="#/registro"]', t: 'Registro diario', x: 'Check list de la Bactofugadora y de la Soplante. El supervisor los importa en su Excel.' },
       { r: '#/inicio', s: '.tile[href="#/rca"]', t: 'RCA', x: 'Análisis de causa raíz de un paro, guiado paso a paso.' },
       { r: '#/inicio', s: '.tile[href="#/material"]', t: 'Material', x: 'Pida material con fotos, aunque todavía no tenga OT.' },
       { r: '#/inicio', s: '.tile[href="#/parte"]', t: 'Parte de turno', x: 'Registre los trabajos del turno y genere el PDF para firmar.' },

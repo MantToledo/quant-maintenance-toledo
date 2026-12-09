@@ -1,19 +1,20 @@
 // =====================================================================
 //  Quant Maintenance - Toledo · aplicación principal
 // =====================================================================
-import { APP_NOMBRE } from './config.js?v=1.0.2';
-const APP_VERSION = '1.0.2';   // versión de la app (config.js ya no la define)
-import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.0.2';
-import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.0.2';
+import { APP_NOMBRE } from './config.js?v=1.0.3';
+const APP_VERSION = '1.0.3';   // versión de la app (config.js ya no la define)
+import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.0.3';
+import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.0.3';
 import { h, toast, confirmar, isoWeek, weeksInYear, weekKey, asigId, rangoSemana, pad2, fmtDate, fmtDateTime,
-  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.0.2';
-import { crearModuloRCA } from './rca.js?v=1.0.2';
-import { crearModuloMas } from './mas.js?v=1.0.2';
-import { iniciarTraduccion, tr } from './i18n.js?v=1.0.2';
-import { crearModuloSolicitudes } from './solicitudes.js?v=1.0.2';
-import { crearModuloPartes } from './partes.js?v=1.0.2';
-import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.2';
-import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.0.2';
+  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.0.3';
+import { crearModuloRCA } from './rca.js?v=1.0.3';
+import { crearModuloMas } from './mas.js?v=1.0.3';
+import { iniciarTraduccion, tr } from './i18n.js?v=1.0.3';
+import { crearModuloSolicitudes } from './solicitudes.js?v=1.0.3';
+import { crearModuloPartes } from './partes.js?v=1.0.3';
+import { crearModuloChecklists } from './checklists.js?v=1.0.3';
+import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.3';
+import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.0.3';
 
 const S = { db: null, user: null, sucioC: false, sucioR: false, form: null, registro: null, envio: {} };
 // Borradores (ver borrador.js): se guardan en el móvil mientras se rellena.
@@ -28,7 +29,8 @@ const MOD_5S = false, MOD_REGISTRO_OLVEGA = false;
 let RCA = null;   // módulo RCA (se crea en iniciar)
 let SOL = null;   // módulo solicitud de material
 let MAS = null;
-let PAR = null;   // parte de turno y cierre de semana   // apartado Más (ayuda, apariencia, idioma, soporte, sincronización)
+let PAR = null;
+let CHK = null;   // registro diario Toledo (check lists)   // parte de turno y cierre de semana   // apartado Más (ayuda, apariencia, idioma, soporte, sincronización)
 const DIAS_CLAVE = 30;   // cada cuántos días se exige volver a escribir la contraseña
 function recordarRuta(r) { try { localStorage.setItem(RUTA_KEY, JSON.stringify({ r, ts: Date.now() })); } catch { } }
 function rutaRecordada() {
@@ -44,6 +46,7 @@ async function iniciar() {
   document.querySelector('.topbar .logo')?.addEventListener('click', () => { if (S.user) navegar('#/inicio'); });
   RCA = crearModuloRCA({ S, pintar, navegar, vistaCompartir, tabsSup, mensajeError });
   SOL = crearModuloSolicitudes({ S, pintar, navegar, mensajeError, enrutar, vistaCompartir });
+  CHK = crearModuloChecklists({ S, navegar, esSup, mensajeError });
   PAR = crearModuloPartes({ S, pintar, navegar, esSup, enrutar, mensajeError, vistaCompartir });
   MAS = crearModuloMas({ S, pintar, navegar, enrutar, esSup, SOL, PAR, APP_VERSION, vistaCuenta, vistaUsuarios, cerrarSesion });
   iniciarTraduccion();
@@ -139,7 +142,8 @@ async function enrutar() {
   try {
     const [, a, b, c] = r.split('/');
     if (a === 'inicio') return pintarSi(vistaInicioApp());
-    if ((a === '5s' && !MOD_5S) || (a === 'registro' && !MOD_REGISTRO_OLVEGA)) return navegar('#/inicio');
+    if (a === '5s' && !MOD_5S) return navegar('#/inicio');
+    if (a === 'registro' && !MOD_REGISTRO_OLVEGA) return pintarSi(await CHK.vista(b, c));
     if (a === '5s' && b === 'check') return pintarSi(await vistaChecklist(c));
     if (a === '5s') return pintarSi(await vista5S());
     if (a === 'registro') return pintarSi(vistaRegistro());
@@ -200,7 +204,8 @@ function vistaInicioApp() {
     h('p', { class: 'sub' }, `${APP_NOMBRE} · semana W${pad2(week)}/${year}`),
     h('div', { class: 'tiles' },
       MOD_5S ? tile('#/5s', '✓', '5S', 'Checklists de zona asignados', b5s, '#00C46B') : null,
-      MOD_REGISTRO_OLVEGA ? tile('#/registro', '📋', 'Registro diario', 'Ronda diaria de mantenimiento', null, '#002C5F') : null,
+      MOD_REGISTRO_OLVEGA ? tile('#/registro', '📋', 'Registro diario', 'Ronda diaria de mantenimiento', null, '#002C5F')
+        : tile('#/registro', '📋', 'Registro diario', 'Check list Bactofugadora y Soplante', null, '#002C5F'),
       tile('#/rca', '🔍', 'RCA', 'Análisis de causa raíz de paros', null, '#2494A2'),
       tile('#/material', '📦', 'Material', 'Solicitud de material con fotos', bMat, '#FFDC41'),
       tile('#/parte', '🗒', 'Parte de turno', 'Trabajos del turno, horas y PDF para firmar', bPar, '#ADAFAF'),

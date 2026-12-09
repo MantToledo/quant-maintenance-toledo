@@ -76,6 +76,25 @@ service cloud.firestore {
       }
     }
 
+    // ---- Registro diario Toledo: check lists Bactofugadora y Soplante ----
+    // El técnico crea los suyos y puede corregirlos o borrarlos mientras no estén importados en la Excel.
+    match /chkBacto/{id} {
+      allow read: if active();
+      allow create: if active() && request.resource.data.usuario == me().usuario;
+      allow update: if supervisor()
+        || (active() && resource.data.usuario == me().usuario && !('importadoEn' in resource.data)
+            && request.resource.data.usuario == resource.data.usuario && !('importadoEn' in request.resource.data));
+      allow delete: if supervisor() || (active() && resource.data.usuario == me().usuario && !('importadoEn' in resource.data));
+    }
+    match /chkSoplante/{id} {
+      allow read: if active();
+      allow create: if active() && request.resource.data.usuario == me().usuario;
+      allow update: if supervisor()
+        || (active() && resource.data.usuario == me().usuario && !('importadoEn' in resource.data)
+            && request.resource.data.usuario == resource.data.usuario && !('importadoEn' in request.resource.data));
+      allow delete: if supervisor() || (active() && resource.data.usuario == me().usuario && !('importadoEn' in resource.data));
+    }
+
     // ---- Partes de turno (se conservan 90 días; el oficial es el PDF firmado) ----
     // id "AAAA-MM-DD_usuario_turno". El supervisor planifica; el técnico rellena el suyo.
     match /partes/{id} {
