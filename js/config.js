@@ -4,12 +4,12 @@
 //  (Configuración del proyecto > General > Tus apps > Configuración del SDK).
 // =====================================================================
 export const FIREBASE_CONFIG = {
-  apiKey: "PEGAR_AQUI",
-  authDomain: "PEGAR_AQUI",
-  projectId: "PEGAR_AQUI",
-  storageBucket: "PEGAR_AQUI",
-  messagingSenderId: "PEGAR_AQUI",
-  appId: "PEGAR_AQUI"
+  apiKey: "AIzaSyC0NZZFtvBgWO-bc6ozqMdtcHKW-oHjcek",
+  authDomain: "quant-maintenance-toledo.firebaseapp.com",
+  projectId: "quant-maintenance-toledo",
+  storageBucket: "quant-maintenance-toledo.firebasestorage.app",
+  messagingSenderId: "216090374935",
+  appId: "1:216090374935:web:551310e9d401533d367d52"
 };
 
 // Los usuarios entran con un nombre de usuario corto (ej. "jlumbreras").
