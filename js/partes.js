@@ -1,0 +1,424 @@
+// =====================================================================
+//  Parte de turno y Cierre de semana
+//  · El supervisor planifica los partes (día, turno, técnico) con OT del
+//    plan publicado desde la Excel "Seguimiento Programación - TOLEDO".
+//  · El técnico registra horas, estado F/N/P/S, parada y comentarios, y
+//    puede añadir trabajos. El PDF se imprime y firma en papel.
+//  · Cierre de semana: plan publicado (estado en Máximo) frente a partes.
+//  Los partes se guardan en Firebase (colección "partes") 90 días.
+// =====================================================================
+import { h, toast, confirmar, pad2, isoWeek, mondayOf } from './utils.js?v=1.0.0';
+import { tr } from './i18n.js?v=1.0.0';
+import { pdfParte, SEGURIDAD_PARTE } from './pdf.js?v=1.0.0';
+
+export const TURNOS = ['Mañana', 'Tarde', 'Noche', 'Partido'];
+export const DIAS_CONSERVAR_PARTES = 90;
+const FIJAS = ['PREVENTIVOS', 'DEPURADORA + REGISTRO DIARIO', 'TRABAJOS TURNO'];
+const ESTADOS_OT = [['F', 'Finalizado', 'ok'], ['N', 'No realizado', 'mal'], ['P', 'Pendiente', 'aviso'], ['S', 'En seguimiento', 'info']];
+const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+
+const rc = (el, ...c) => el.replaceChildren(...c.flat(Infinity).filter(x => x !== null && x !== undefined && x !== false && x !== ''));
+const slug = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const idParte = (fecha, usuario, turno) => `${fecha}_${usuario}_${slug(turno)}`;
+const fISO = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const aFecha = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const sumarDias = (s, n) => { const d = aFecha(s); d.setDate(d.getDate() + n); return fISO(d); };
+const fechaTxt = s => { const d = aFecha(s); return `${tr(DIAS[d.getDay()])} ${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`; };
+const claveSemana = s => { const { year, week } = isoWeek(aFecha(s)); return `${year}-${pad2(week)}`; };
+const nuevaId = () => 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+function minutos(t) {
+  if (!t.horaIni || !t.horaFin) return null;
+  const [a, b] = t.horaIni.split(':').map(Number), [c, d] = t.horaFin.split(':').map(Number);
+  let m = (c * 60 + d) - (a * 60 + b); if (m < 0) m += 1440;
+  return m;
+}
+const hm = m => m === null || m === undefined ? '—' : `${Math.floor(m / 60)}:${pad2(m % 60)}`;
+const etqEstado = p => p.estado === 'entregado' ? h('span', { class: 'etq ok' }, 'Entregado')
+  : p.estado === 'en_curso' ? h('span', { class: 'etq info' }, 'En curso') : h('span', { class: 'etq aviso' }, 'Planificado');
+
+export function crearModuloPartes(ctx) {
+  const { S, pintar, navegar, esSup, enrutar, mensajeError, vistaCompartir } = ctx;
+  let USUARIOS = null;
+  async function usuarios() {
+    if (!USUARIOS) USUARIOS = (await S.db.listarUsuarios()).filter(u => u.activo !== false);
+    return USUARIOS;
+  }
+  const migasSup = titulo => h('div', { class: 'migas' }, h('a', { class: 'btn btn-sec btn-peq', href: '#/sup' }, '◀ Supervisor'), h('span', { class: 'migas-t' }, titulo));
+
+  // ================================================================ técnico
+  async function vistaTecnico(param) {
+    if (param && param !== 'nuevo') return editor(param, 'tec');
+    const hoyS = fISO(new Date());
+    const mios = (await S.db.partesUsuario(S.user.usuario)).filter(p => p.fecha >= sumarDias(hoyS, -30) && p.fecha <= sumarDias(hoyS, 7)).sort((a, b) => (b.fecha + b.turno).localeCompare(a.fecha + a.turno));
+    const deHoy = mios.filter(p => p.fecha === hoyS), resto = mios.filter(p => p.fecha < hoyS);
+    const proximos = mios.filter(p => p.fecha > hoyS).sort((a, b) => (a.fecha + a.turno).localeCompare(b.fecha + b.turno));
+    const form = h('div', { class: 'card hidden' });
+    const fecha = h('input', { type: 'date', value: hoyS, max: sumarDias(hoyS, 1) });
+    let turno = null;
+    const chipsT = h('div', { class: 'chips' });
+    const pintarT = () => chipsT.replaceChildren(...TURNOS.map(t => h('button', { type: 'button', class: 'chip' + (turno === t ? ' sel' : ''), onclick: () => { turno = t; pintarT(); } }, t)));
+    pintarT();
+    form.append(h('h3', {}, 'Nuevo parte'), h('label', {}, 'Fecha'), fecha, h('label', {}, 'Turno'), chipsT,
+      h('button', { class: 'btn-verde btn-bloque', onclick: async () => {
+        if (!turno) return toast('Elija el turno', 'error');
+        const id = idParte(fecha.value, S.user.usuario, turno);
+        try {
+          const ya = await S.db.leerParte(id);
+          if (!ya) await S.db.guardarParte(id, nuevoParte(fecha.value, turno, S.user.usuario, S.user.nombre, 'en_curso'));
+          navegar(`#/parte/${id}`);
+        } catch (e) { toast(mensajeError(e), 'error'); }
+      } }, 'Abrir parte'));
+    return h('div', {},
+      h('div', { class: 'migas' }, h('a', { class: 'btn btn-sec btn-peq', href: '#/inicio' }, '◀ Inicio')),
+      h('h1', {}, 'Parte de turno'),
+      h('p', { class: 'sub' }, 'Registre lo realizado en el turno. Al terminar, genere el PDF, imprímalo y pida la firma de los responsables de zona.'),
+      h('h2', {}, `Hoy · ${fechaTxt(hoyS)}`),
+      deHoy.length ? deHoy.map(tarjetaParte) : h('div', { class: 'card muted' }, 'No tiene parte asignado para hoy. Puede crearlo con "+ Nuevo parte".'),
+      h('button', { class: 'btn-sec btn-bloque', onclick: () => form.classList.toggle('hidden') }, '+ Nuevo parte'), form,
+      proximos.length ? [h('h2', {}, 'Próximos días'), proximos.map(tarjetaParte)] : null,
+      resto.length ? [h('h2', {}, 'Últimos 30 días'), resto.map(tarjetaParte)] : null);
+  }
+  function nuevoParte(fecha, turno, usuario, nombre, estado) {
+    return { fecha, turno, usuario, tecnico: nombre, estado, tareas: [], seguridad: { ok: false }, cambioTurno: '',
+      creadoPor: S.user.nombre, creado: new Date().toISOString(), actualizado: new Date().toISOString(), actualizadoPor: S.user.nombre };
+  }
+  function tarjetaParte(p) {
+    const n = (p.tareas || []).length, f = (p.tareas || []).filter(t => t.estado === 'F').length;
+    const ruta = esSup() && p.usuario !== S.user.usuario ? `#/sup/parte/${p.id}` : `#/parte/${p.id}`;
+    return h('div', { class: 'card' }, h('div', { class: 'fila' },
+      h('div', { class: 'grow' }, h('b', {}, `${fechaTxt(p.fecha)} · ${tr(p.turno)}`), h('div', { class: 'muted' }, `${p.tecnico} · ${n} trabajo(s) · ${f} finalizado(s)`),
+        etqEstado(p), p.seguridad?.ok ? h('span', { class: 'etq ok', style: { marginLeft: '6px' } }, 'Seguridad ✔') : null),
+      h('button', { class: 'btn-peq', onclick: () => navegar(ruta) }, 'Abrir')));
+  }
+
+  // ================================================================ editor (técnico y supervisor)
+  async function editor(id, modo) {
+    const p0 = await S.db.leerParte(id);
+    if (!p0) return h('div', { class: 'card error' }, 'Parte no encontrado.');
+    if (modo === 'tec' && p0.usuario !== S.user.usuario && !esSup()) return h('div', { class: 'card error' }, 'Este parte es de otro técnico.');
+    const P = JSON.parse(JSON.stringify(p0));
+    P.tareas = P.tareas || []; P.seguridad = P.seguridad || { ok: false };
+    const sup = modo === 'sup';
+    const estadoG = h('span', { class: 'muted guardado' }, '');
+    let tGuardar = null;
+    async function guardarYa() {
+      clearTimeout(tGuardar); tGuardar = null;
+      P.actualizado = new Date().toISOString(); P.actualizadoPor = S.user.nombre;
+      try { await S.db.guardarParte(id, P); estadoG.textContent = `${tr('Guardado')} ${new Date().toTimeString().slice(0, 5)}`; }
+      catch (e) { estadoG.textContent = tr('Sin guardar'); toast(mensajeError(e), 'error'); }
+    }
+    const marca = () => {
+      if (!sup && P.estado === 'planificado') P.estado = 'en_curso';
+      estadoG.textContent = tr('Guardando…');
+      clearTimeout(tGuardar); tGuardar = setTimeout(guardarYa, 1200);
+    };
+    const cont = h('div', {});
+    const rehacer = () => { const y = window.scrollY; pintarE(); window.scrollTo(0, y); marca(); };
+
+    function cardTarea(t, i) {
+      const puedeQuitar = sup || t.origen === 'tecnico';
+      const tot = h('b', {}, hm(minutos(t)));
+      const tiempo = () => { tot.textContent = hm(minutos(t)); };
+      const inp = (k, attrs = {}) => h('input', { ...attrs, value: t[k] || '', oninput: e => { t[k] = e.target.value; tiempo(); marca(); } });
+      const chips = h('div', { class: 'chips estados-ot' });
+      const pintarC = () => chips.replaceChildren(...ESTADOS_OT.map(([k, txt, c]) => h('button', { type: 'button', title: txt,
+        class: 'chip est-' + c + (t.estado === k ? ' sel' : ''), onclick: () => { t.estado = t.estado === k ? '' : k; pintarC(); marca(); } }, `${k} · ${tr(txt)}`)));
+      pintarC();
+      const editableTexto = sup || t.origen === 'tecnico';
+      return h('div', { class: 'card tarea' + (t.estado === 'F' ? ' hecha' : '') },
+        h('div', { class: 'fila-tit' },
+          h('b', {}, `${i + 1}.`),
+          h('span', { class: 'etq ' + (t.origen === 'plan' ? 'info' : t.origen === 'tecnico' ? 'aviso' : '') },
+            t.origen === 'plan' ? 'Plan' : t.origen === 'fija' ? 'Fija' : t.origen === 'tecnico' ? 'Añadida por el técnico' : 'Supervisor'),
+          h('span', { class: 'grow' }),
+          sup ? h('button', { type: 'button', class: 'btn-sec btn-peq', disabled: i === 0, onclick: () => { P.tareas.splice(i - 1, 0, P.tareas.splice(i, 1)[0]); rehacer(); } }, '▲') : null,
+          sup ? h('button', { type: 'button', class: 'btn-sec btn-peq', disabled: i === P.tareas.length - 1, onclick: () => { P.tareas.splice(i + 1, 0, P.tareas.splice(i, 1)[0]); rehacer(); } }, '▼') : null,
+          puedeQuitar ? h('button', { type: 'button', class: 'btn-sec btn-peq', onclick: () => { if (!confirmar('¿Quitar este trabajo del parte?')) return; P.tareas.splice(i, 1); rehacer(); } }, '🗑') : null),
+        editableTexto
+          ? h('div', { class: 'grid2' },
+            h('div', {}, h('label', {}, 'OT (opcional)'), inp('ot', { placeholder: 'ES3300000', autocapitalize: 'characters' })),
+            h('div', {}, h('label', {}, 'Descripción *'), h('textarea', { rows: 2, value: t.desc || '', oninput: e => { t.desc = e.target.value; marca(); } })))
+          : h('div', {}, t.ot ? h('b', {}, t.ot + ' · ') : null, t.desc),
+        h('div', { class: 'horas-parte' },
+          h('div', {}, h('label', {}, 'Hora inicio'), inp('horaIni', { type: 'time' })),
+          h('div', {}, h('label', {}, 'Hora fin'), inp('horaFin', { type: 'time' }))),
+        h('div', { class: 'tiempo-total' }, h('span', {}, tr('Tiempo total') + ': '), tot),
+        h('label', {}, 'Estado de la OT'), chips,
+        h('div', { class: 'grid2' },
+          h('div', {}, h('label', {}, 'Tiempo de parada en producción (min)'), inp('parada', { type: 'number', min: 0, inputmode: 'numeric', placeholder: 'Solo si hubo paro' })),
+          h('div', {}, h('label', {}, 'Comentarios'), h('textarea', { rows: 2, value: t.comentario || '', oninput: e => { t.comentario = e.target.value; marca(); } }))));
+    }
+
+    // Añadir desde el plan publicado
+    const zonaPlan = h('div', {});
+    async function abrirPlan() {
+      if (zonaPlan.childNodes.length) return zonaPlan.replaceChildren();
+      zonaPlan.replaceChildren(h('div', { class: 'cargando' }, 'Cargando…'));
+      const clave = claveSemana(P.fecha);
+      let doc = null, codigo = '';
+      try {
+        doc = await S.db.leerProgramacion(clave);
+        if (sup) codigo = ((await usuarios()).find(u => u.usuario === P.usuario)?.codigoMaximo || '').toUpperCase();
+        else codigo = (S.user.codigoMaximo || '').toUpperCase();
+      } catch (e) { return zonaPlan.replaceChildren(h('div', { class: 'card error' }, mensajeError(e))); }
+      if (!doc) return zonaPlan.replaceChildren(h('div', { class: 'aviso aviso-aviso' }, `La semana ${clave} no está publicada. En la Excel "Seguimiento Programación - TOLEDO" pulse 4 · PUBLICAR EN APP.`));
+      let soloMias = !!codigo, txt = '';
+      const lista = h('div', {});
+      const buscar = h('input', { type: 'search', placeholder: 'Buscar OT o descripción…', oninput: e => { txt = e.target.value.toLowerCase(); pintarL(); } });
+      const chk = h('input', { type: 'checkbox', checked: soloMias, onchange: e => { soloMias = e.target.checked; pintarL(); } });
+      function pintarL() {
+        const ya = new Set(P.tareas.map(t => t.ot).filter(Boolean));
+        const l = (doc.ots || []).filter(o => !ya.has(o.ot) && (!soloMias || (o.tec || '').toUpperCase().includes(codigo))
+          && (!txt || (o.ot + ' ' + o.desc).toLowerCase().includes(txt)));
+        lista.replaceChildren(...(l.length ? l.map(o => h('div', { class: 'fila item-plan' },
+          h('div', { class: 'grow' }, h('b', {}, o.ot), ' · ', o.desc, h('div', { class: 'muted' }, `${o.tec || '—'} · ${o.ini || ''} · ${tr(o.res || '')}`)),
+          h('button', { type: 'button', class: 'btn-peq', onclick: () => { P.tareas.push({ id: nuevaId(), origen: sup ? 'plan' : 'tecnico', ot: o.ot, desc: o.desc, horaIni: '', horaFin: '', estado: '', parada: '', comentario: '' }); rehacer(); } }, '+ Añadir')))
+          : [h('div', { class: 'muted' }, 'No hay más OT que añadir con este filtro.')]));
+      }
+      pintarL();
+      zonaPlan.replaceChildren(h('div', { class: 'card' }, h('h3', {}, `Plan de la semana ${clave}`),
+        h('div', { class: 'muted' }, `Datos de Máximo hasta ${doc.datosHasta || '—'} · publicado ${doc.publicado || '—'}`),
+        codigo ? h('label', { class: 'check' }, chk, `Solo las de ${codigo}`) : h('div', { class: 'muted' }, 'Sin código de Máximo para este técnico (Más → Usuarios): se muestran todas.'),
+        buscar, lista));
+    }
+
+    function pintarE() {
+      const seg = h('div', { class: 'card' + (P.seguridad.ok ? ' seg-ok' : ' seg-pend') }, h('h3', {}, 'Seguridad antes de iniciar la tarea'),
+        SEGURIDAD_PARTE.map((s, k) => h('label', { class: 'check' }, h('input', { type: 'checkbox', disabled: sup, checked: !!P.seguridad.ok || !!P.seguridad['c' + k], onchange: e => {
+          P.seguridad['c' + k] = e.target.checked;
+          P.seguridad.ok = SEGURIDAD_PARTE.every((_, j) => P.seguridad['c' + j]);
+          if (P.seguridad.ok) P.seguridad.en = new Date().toISOString();
+          rehacer();
+        } }), `${k + 1}. ${tr(s)}`)),
+        h('div', { class: 'muted' }, 'Asegurar limpieza antes y después de cada intervención para garantizar la seguridad alimentaria del producto.'));
+      const totalMin = P.tareas.reduce((a, t) => a + (minutos(t) || 0), 0);
+      const hechas = P.tareas.filter(t => t.estado === 'F').length;
+      rc(cont,
+        h('div', { class: 'card cab-parte' },
+          h('h1', {}, 'Parte de turno'),
+          h('div', {}, h('b', {}, P.tecnico), ` · ${fechaTxt(P.fecha)} · ${tr(P.turno)}`),
+          h('div', { class: 'fila' }, etqEstado(P), h('span', { class: 'muted' }, `${hechas}/${P.tareas.length} ${tr('finalizados')} · ${hm(totalMin)} h`), h('span', { class: 'grow' }), estadoG),
+          P.creadoPor ? h('div', { class: 'muted' }, `Planificado por ${P.creadoPor}`) : null),
+        sup ? null : seg,
+        P.tareas.length ? P.tareas.map(cardTarea) : h('div', { class: 'card muted' }, 'Sin trabajos. Añada trabajos con los botones de abajo.'),
+        h('div', { class: 'card' }, h('h3', {}, 'Añadir trabajo'),
+          h('div', { class: 'chips' }, FIJAS.map(f => h('button', { type: 'button', class: 'chip', onclick: () => { P.tareas.push({ id: nuevaId(), origen: sup ? 'fija' : 'tecnico', ot: '', desc: f, horaIni: '', horaFin: '', estado: '', parada: '', comentario: '' }); rehacer(); } }, '+ ' + f))),
+          h('div', { class: 'acciones-fila' },
+            h('button', { type: 'button', class: 'btn-sec', onclick: () => { P.tareas.push({ id: nuevaId(), origen: sup ? 'libre' : 'tecnico', ot: '', desc: '', horaIni: '', horaFin: '', estado: '', parada: '', comentario: '' }); rehacer(); } },
+              sup ? '+ Trabajo libre' : '+ Trabajo no planificado (avería, OT nueva…)'),
+            h('button', { type: 'button', class: 'btn-sec', onclick: abrirPlan }, '📅 Desde el plan de la semana')),
+          zonaPlan),
+        h('div', { class: 'card' }, h('h3', {}, 'Comentarios / cambio de turno'),
+          h('textarea', { rows: 3, value: P.cambioTurno || '', oninput: e => { P.cambioTurno = e.target.value; marca(); } })),
+        sup ? seg : null,
+        h('div', { class: 'acciones-fila' },
+          h('button', { class: 'btn-verde', onclick: async () => {
+            await guardarYa();
+            try { const f = await pdfParte(P); pintar(vistaCompartir(f, { asunto: `Parte de turno ${P.fecha} ${P.tecnico}`, texto: `Parte de turno ${fechaTxt(P.fecha)} · ${P.turno} · ${P.tecnico}`, alFinalizar: () => enrutar(), textoFin: tr('◀ Volver al parte') })); }
+            catch (e) { toast('Error al generar el PDF: ' + mensajeError(e), 'error'); }
+          } }, '📄 PDF para imprimir y firmar'),
+          !sup && P.estado !== 'entregado' ? h('button', { onclick: async () => {
+            const falta = [];
+            if (!P.seguridad.ok) falta.push(tr('confirmar la seguridad'));
+            if (!P.tareas.length) falta.push(tr('al menos un trabajo'));
+            const sinEst = P.tareas.filter(t => !t.estado).length; if (sinEst) falta.push(`${sinEst} ${tr('trabajo(s) sin estado')}`);
+            const sinDesc = P.tareas.filter(t => !(t.desc || '').trim()).length; if (sinDesc) falta.push(`${sinDesc} ${tr('trabajo(s) sin descripción')}`);
+            if (falta.length) return toast(tr('Falta:') + ' ' + falta.join(', '), 'error');
+            if (!confirmar('¿Entregar el parte? Después imprima el PDF y entréguelo firmado al supervisor.')) return;
+            P.estado = 'entregado'; P.entregadoEn = new Date().toISOString();
+            await guardarYa(); toast('Parte entregado'); navegar('#/parte');
+          } }, '✔ Entregar parte') : null,
+          sup ? h('button', { class: 'btn-rojo', onclick: async () => {
+            if (!confirmar('¿Eliminar este parte? No se puede deshacer.')) return;
+            clearTimeout(tGuardar);
+            try { await S.db.borrarParte(id); toast('Parte eliminado'); navegar(`#/sup/partes/${P.fecha}`); } catch (e) { toast(mensajeError(e), 'error'); }
+          } }, '🗑 Eliminar parte') : null),
+        h('p', { class: 'muted' }, 'Se guarda solo mientras escribe. El documento oficial es el PDF impreso y firmado.'));
+    }
+    pintarE();
+    return h('div', {},
+      h('div', { class: 'migas' }, h('a', { class: 'btn btn-sec btn-peq', href: sup ? `#/sup/partes/${P.fecha}` : '#/parte' }, sup ? '◀ Partes del día' : '◀ Mis partes')),
+      cont);
+  }
+
+  // ================================================================ supervisor · partes del día
+  async function vistaSupPartes(fecha) {
+    const hoyS = fISO(new Date());
+    fecha = /^\d{4}-\d{2}-\d{2}$/.test(fecha || '') ? fecha : hoyS;
+    const [us, partes] = await Promise.all([usuarios(), S.db.partesRango(fecha, fecha)]);
+    const tecs = us.filter(u => u.rol === 'tecnico').sort((a, b) => a.nombre.localeCompare(b.nombre));
+    const ir = f => navegar(`#/sup/partes/${f}`);
+    const inpF = h('input', { type: 'date', value: fecha, onchange: e => e.target.value && ir(e.target.value) });
+    async function planificar(u, turno) {
+      const id = idParte(fecha, u.usuario, turno);
+      try {
+        if (!(await S.db.leerParte(id))) await S.db.guardarParte(id, nuevoParte(fecha, turno, u.usuario, u.nombre, 'planificado'));
+        navegar(`#/sup/parte/${id}`);
+      } catch (e) { toast(mensajeError(e), 'error'); }
+    }
+    async function copiarAyer(u) {
+      const ayer = sumarDias(fecha, -1);
+      const prev = (await S.db.partesRango(ayer, ayer)).filter(p => p.usuario === u.usuario);
+      if (!prev.length) return toast(`${u.nombre}: ${tr('no tiene parte el día anterior')}`, 'error');
+      let n = 0;
+      for (const p of prev) {
+        const id = idParte(fecha, u.usuario, p.turno);
+        const ya = await S.db.leerParte(id) || nuevoParte(fecha, p.turno, u.usuario, u.nombre, 'planificado');
+        const tienen = new Set((ya.tareas || []).map(t => (t.ot || '') + '|' + t.desc));
+        (p.tareas || []).filter(t => t.estado !== 'F' && t.estado !== 'N').forEach(t => {
+          if (tienen.has((t.ot || '') + '|' + t.desc)) return;
+          ya.tareas.push({ id: nuevaId(), origen: t.origen === 'tecnico' ? 'libre' : t.origen, ot: t.ot || '', desc: t.desc, horaIni: '', horaFin: '', estado: '', parada: '', comentario: t.estado ? `${tr('Viene de')} ${fechaTxt(ayer)} (${t.estado})` : '' });
+          n++;
+        });
+        await S.db.guardarParte(id, ya);
+      }
+      toast(`${n} ${tr('trabajo(s) copiados (fijos y pendientes de ayer)')}`); enrutar();
+    }
+    return h('div', {}, migasSup('Planificar Partes'),
+      h('div', { class: 'nav-semana' },
+        h('button', { onclick: () => ir(sumarDias(fecha, -1)) }, '◀'),
+        h('div', { class: 'grow' }, h('b', {}, fechaTxt(fecha)), inpF),
+        h('button', { onclick: () => ir(sumarDias(fecha, 1)) }, '▶')),
+      fecha !== hoyS ? h('button', { class: 'btn-sec btn-bloque', onclick: () => ir(hoyS) }, 'Hoy') : null,
+      tecs.map(u => {
+        const mias = partes.filter(p => p.usuario === u.usuario).sort((a, b) => TURNOS.indexOf(a.turno) - TURNOS.indexOf(b.turno));
+        const turnoChips = h('div', { class: 'chips hidden' }, TURNOS.map(t => h('button', { type: 'button', class: 'chip', onclick: () => planificar(u, t) }, t)));
+        return h('div', { class: 'card' },
+          h('div', { class: 'fila' }, h('div', { class: 'grow' }, h('b', {}, u.nombre), u.codigoMaximo ? h('span', { class: 'muted' }, ` · ${u.codigoMaximo}`) : null)),
+          mias.length ? mias.map(p => {
+            const n = (p.tareas || []).length, f = (p.tareas || []).filter(t => t.estado === 'F').length;
+            return h('div', { class: 'fila sub-parte' }, h('div', { class: 'grow' }, h('b', {}, tr(p.turno)), ` · ${f}/${n} ${tr('finalizados')} `, etqEstado(p),
+              p.seguridad?.ok ? h('span', { class: 'etq ok', style: { marginLeft: '4px' } }, 'Seguridad ✔') : null),
+              h('button', { class: 'btn-peq', onclick: () => navegar(`#/sup/parte/${p.id}`) }, 'Abrir'));
+          }) : h('div', { class: 'muted' }, 'Sin parte este día.'),
+          h('div', { class: 'acciones-fila' },
+            h('button', { class: 'btn-sec btn-peq', onclick: () => turnoChips.classList.toggle('hidden') }, '+ Planificar parte'),
+            h('button', { class: 'btn-sec btn-peq', onclick: () => copiarAyer(u) }, '↻ Copiar pendientes de ayer')),
+          turnoChips);
+      }),
+      h('p', { class: 'muted' }, `Los partes se conservan ${DIAS_CONSERVAR_PARTES} días en la app (Más → Sincronización). El registro oficial es el PDF firmado.`));
+  }
+
+  // ================================================================ supervisor · cierre de semana
+  let filtroCierre = 'pend';
+  async function vistaCierre(clave) {
+    const { year, week } = isoWeek();
+    if (!/^\d{4}-\d{2}$/.test(clave || '')) clave = `${year}-${pad2(week)}`;
+    const [cy, cw] = clave.split('-').map(Number);
+    const mover = n => { const d = mondayOf(cy, cw); d.setDate(d.getDate() + 7 * n); const k = isoWeek(d); navegar(`#/sup/cierre/${k.year}-${pad2(k.week)}`); };
+    const nav = h('div', { class: 'nav-semana' }, h('button', { onclick: () => mover(-1) }, '◀'),
+      h('div', { class: 'grow' }, h('b', {}, `${tr('Semana')} ${cw}/${cy}`)), h('button', { onclick: () => mover(1) }, '▶'));
+    const [doc, us, resumen] = await Promise.all([S.db.leerProgramacion(clave), usuarios(), S.db.leerProgramacion(`resumen-${cy}`).catch(() => null)]);
+    if (!doc) return h('div', {}, migasSup('Cierre de semana'), nav,
+      h('div', { class: 'card' }, h('p', {}, `La semana ${clave} no está publicada en la app.`),
+        h('p', { class: 'muted' }, 'En la Excel "Seguimiento Programación - TOLEDO": 2 · IMPORTAR COMPLETADAS y después 4 · PUBLICAR EN APP (publica la semana anterior, la actual y la siguiente).')));
+    const hoyS = fISO(new Date()), hastaP = [doc.hasta, sumarDias(hoyS, 7)].sort()[1];
+    const partes = await S.db.partesRango(doc.desde, hastaP);
+    const tecs = us.filter(u => u.rol === 'tecnico').sort((a, b) => a.nombre.localeCompare(b.nombre));
+    const nombre = {}; us.forEach(u => { if (u.codigoMaximo) nombre[u.codigoMaximo.toUpperCase()] = u.nombre; });
+    const nomTec = tec => (tec || '').split(',').map(c => nombre[c.trim().toUpperCase()] || c.trim()).filter(Boolean).join(', ');
+    // último registro de cada OT en los partes de la semana
+    const enParte = {};
+    partes.sort((a, b) => (a.fecha + a.turno).localeCompare(b.fecha + b.turno)).forEach(p => (p.tareas || []).forEach(t => {
+      if (t.ot) enParte[t.ot.trim().toUpperCase()] = { estado: t.estado, fecha: p.fecha, turno: p.turno, tecnico: p.tecnico, comentario: t.comentario };
+    }));
+    const ots = (doc.ots || []).map(o => {
+      const pa = enParte[(o.ot || '').toUpperCase()];
+      const res = o.res || '';
+      let cat = res === 'Cumplida' ? 'cump' : res.startsWith('Excluida') ? 'excl' : 'pend';
+      let sub = null;
+      if (cat === 'pend') sub = !pa ? 'sinparte' : pa.estado === 'F' ? 'sincerrar' : 'parte';
+      return { ...o, pa, cat, sub };
+    });
+    const k = doc.kpi || {};
+    const n = c => ots.filter(o => o.cat === c || o.sub === c).length;
+    const sinCerrar = n('sincerrar'), comp = k.computables || ots.filter(o => o.cat !== 'excl').length, cump = k.cumplidas || n('cump');
+    const pct = x => comp ? `${(x / comp * 100).toFixed(1)}%` : '—';
+    const FIL = [['pend', 'Pendientes'], ['sincerrar', 'F en parte, sin cerrar en Máximo'], ['sinparte', 'Sin parte'], ['cump', 'Cumplidas'], ['excl', 'Excluidas'], ['todas', 'Todas']];
+    const lista = h('div', {}), chips = h('div', { class: 'chips filtros' });
+    function pintarL() {
+      chips.replaceChildren(...FIL.map(([kk, t]) => h('button', { type: 'button', class: 'chip' + (filtroCierre === kk ? ' sel' : ''), onclick: () => { filtroCierre = kk; pintarL(); } },
+        `${tr(t)} (${kk === 'todas' ? ots.length : n(kk)})`)));
+      const l = ots.filter(o => filtroCierre === 'todas' || o.cat === filtroCierre || o.sub === filtroCierre)
+        .sort((a, b) => nomTec(a.tec).localeCompare(nomTec(b.tec)) || (a.ini || '').localeCompare(b.ini || ''));
+      lista.replaceChildren(...(l.length ? l.map(o => h('div', { class: 'card ot-cierre ' + (o.sub || o.cat) },
+        h('div', {}, h('b', {}, o.ot), ' · ', o.desc),
+        h('div', { class: 'muted' }, `${nomTec(o.tec) || '—'} · ${tr('prog.')} ${o.ini || '—'} · Máximo: ${o.estado || '—'}${o.fin ? ' · ' + tr('fin') + ' ' + o.fin : ''}`),
+        h('div', {}, h('span', { class: 'etq ' + (o.cat === 'cump' ? 'ok' : o.cat === 'excl' ? '' : 'mal') }, tr(o.res || '—')),
+          o.pa ? h('span', { class: 'etq ' + (o.pa.estado === 'F' ? 'ok' : o.pa.estado ? 'aviso' : ''), style: { marginLeft: '6px' } },
+            `${tr('Parte')}: ${o.pa.estado || '—'} · ${fechaTxt(o.pa.fecha)} · ${o.pa.tecnico}`) : (o.cat === 'pend' ? h('span', { class: 'etq', style: { marginLeft: '6px' } }, 'Sin parte') : null)),
+        o.sub === 'sincerrar' ? h('div', { class: 'aviso aviso-aviso' }, 'Finalizada según el parte: falta cerrarla en Máximo.') : null,
+        o.pa?.comentario ? h('div', { class: 'muted' }, `💬 ${o.pa.comentario}`) : null,
+        o.cat === 'pend' && o.sub !== 'sincerrar' ? panelAsignar(o) : null))
+        : [h('div', { class: 'card muted' }, 'Ninguna OT en este filtro.')]));
+    }
+    // Asignar una OT pendiente a un técnico: se añade a su parte (fecha + turno); si no existe, se crea planificado.
+    function panelAsignar(o) {
+      const codigos = (o.tec || '').split(',').map(c => c.trim().toUpperCase()).filter(Boolean);
+      const porDefecto = tecs.find(u => u.codigoMaximo && codigos.includes(u.codigoMaximo.toUpperCase())) || tecs[0];
+      const zona = h('div', { class: 'asignar-ot hidden' });
+      const selT = h('select', {}, tecs.map(u => h('option', { value: u.usuario, selected: u === porDefecto }, u.nombre + (u.codigoMaximo ? ` · ${u.codigoMaximo}` : ''))));
+      const inpF = h('input', { type: 'date', value: hoyS, min: hoyS });
+      let turno = TURNOS[0];
+      const chipsT = h('div', { class: 'chips' });
+      const pintarT = () => chipsT.replaceChildren(...TURNOS.map(t => h('button', { type: 'button', class: 'chip' + (turno === t ? ' sel' : ''), onclick: () => { turno = t; pintarT(); } }, t)));
+      pintarT();
+      const btnOk = h('button', { type: 'button', class: 'btn-verde', onclick: async () => {
+        const u = tecs.find(x => x.usuario === selT.value);
+        if (!u) return toast('Elija el técnico', 'error');
+        if (!inpF.value) return toast('Elija la fecha', 'error');
+        const id = idParte(inpF.value, u.usuario, turno);
+        btnOk.disabled = true;
+        try {
+          const p = await S.db.leerParte(id) || nuevoParte(inpF.value, turno, u.usuario, u.nombre, 'planificado');
+          p.tareas = p.tareas || [];
+          if (p.tareas.some(t => (t.ot || '').trim().toUpperCase() === o.ot.toUpperCase())) { btnOk.disabled = false; return toast(`${o.ot} ${tr('ya está en ese parte')}`, 'error'); }
+          p.tareas.push({ id: nuevaId(), origen: 'plan', ot: o.ot, desc: o.desc || '', horaIni: '', horaFin: '', estado: '', parada: '', comentario: '', asignadaDesde: `Cierre ${clave}` });
+          p.actualizado = new Date().toISOString(); p.actualizadoPor = S.user.nombre;
+          await S.db.guardarParte(id, p);
+          toast(`${o.ot} → ${u.nombre} · ${fechaTxt(inpF.value)} · ${tr(turno)}`);
+          enrutar();
+        } catch (e) { btnOk.disabled = false; toast(mensajeError(e), 'error'); }
+      } }, '✔ Asignar');
+      zona.append(h('label', {}, 'Técnico'), selT, h('label', {}, 'Fecha del parte'), inpF, h('label', {}, 'Turno'), chipsT,
+        h('div', { class: 'acciones-fila' }, btnOk, h('button', { type: 'button', class: 'btn-sec', onclick: () => zona.classList.add('hidden') }, 'Cancelar')),
+        h('div', { class: 'muted' }, 'Se añade al parte de ese técnico, día y turno (si no existe, se crea como planificado). El técnico la verá en Parte de turno.'));
+      return h('div', {}, h('button', { type: 'button', class: 'btn-sec btn-peq', onclick: () => zona.classList.toggle('hidden') },
+        o.pa && !o.pa.estado ? '👷 Reasignar / asignar a otro técnico' : '👷 Asignar a un técnico'), zona);
+    }
+    pintarL();
+    const ult = (resumen?.semanas || []).filter(s => s.estado === 'CERRADA').slice(-8);
+    return h('div', {}, migasSup('Cierre de semana'), nav,
+      h('div', { class: 'card' },
+        h('div', { class: 'muted' }, `${doc.desde.split('-').reverse().join('/')} – ${doc.hasta.split('-').reverse().join('/')} · ${tr(doc.estado || '')} · ${tr('Datos de Máximo hasta')} ${doc.datosHasta || '—'} · ${tr('publicado')} ${doc.publicado || '—'}`),
+        h('div', { class: 'kpis' },
+          h('div', { class: 'kpi' }, h('div', { class: 'v' }, String(comp)), h('div', { class: 'l' }, 'Computables')),
+          h('div', { class: 'kpi' }, h('div', { class: 'v' }, pct(cump)), h('div', { class: 'l' }, `${tr('Cumplidas')} (${cump})`)),
+          h('div', { class: 'kpi' }, h('div', { class: 'v', style: { color: sinCerrar ? 'var(--rojo)' : '' } }, String(sinCerrar)), h('div', { class: 'l' }, 'F en parte sin cerrar en Máximo')),
+          h('div', { class: 'kpi' }, h('div', { class: 'v' }, pct(cump + sinCerrar)), h('div', { class: 'l' }, 'Previsión si se cierran en Máximo'))),
+        h('p', { class: 'muted' }, 'El estado en Máximo es el del último export publicado desde la Excel. Cerrar OT, cargar horas y cerrar la semana se hace en Máximo y en la Excel (ordenador).'),
+        h('p', { class: 'muted' }, 'En las OT pendientes, "👷 Asignar a un técnico" la añade a su parte de turno.')),
+      chips, lista,
+      ult.length ? h('div', { class: 'card' }, h('h3', {}, 'Últimas semanas cerradas'),
+        h('table', { class: 't' }, h('thead', {}, h('tr', {}, h('th', {}, 'Semana'), h('th', {}, 'Cumplidas'), h('th', {}, '%'))),
+          h('tbody', {}, ult.map(s => h('tr', {}, h('td', {}, String(s.semana)), h('td', {}, `${s.cumplidas}/${s.computables}`), h('td', {}, s.computables ? `${(s.pct * 100).toFixed(1)}%` : '—')))))) : null);
+  }
+
+  // ================================================================ utilidades
+  async function pendientesHoy() {
+    const hoyS = fISO(new Date());
+    return (await S.db.partesUsuario(S.user.usuario)).filter(p => p.fecha === hoyS && p.estado !== 'entregado').length;
+  }
+  async function borrarAntiguos() {
+    const lim = sumarDias(fISO(new Date()), -DIAS_CONSERVAR_PARTES);
+    const l = await S.db.partesAnterioresA(lim);
+    if (!l.length) { toast(`No hay partes de más de ${DIAS_CONSERVAR_PARTES} días`); return 0; }
+    if (!confirmar(`¿Borrar ${l.length} parte(s) anteriores al ${lim.split('-').reverse().join('/')}?`)) return 0;
+    for (const p of l) await S.db.borrarParte(p.id);
+    toast(`${l.length} parte(s) borrados`);
+    return l.length;
+  }
+  function olvidarUsuarios() { USUARIOS = null; }
+
+  return { vistaTecnico, editor, vistaSupPartes, vistaCierre, pendientesHoy, borrarAntiguos, olvidarUsuarios };
+}

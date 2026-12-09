@@ -1,0 +1,324 @@
+// =====================================================================
+//  Capa de datos. Dos implementaciones con la misma interfaz:
+//   - FirebaseDB : producción (Firebase Authentication + Cloud Firestore)
+//   - DemoDB     : en memoria, para probar la app sin Firebase (?demo=1)
+//  Solo se guardan: usuarios, planificación/estado de cada 5S,
+//  plan de acciones y datos de envío. Las respuestas de los checklists,
+//  las fotos y el registro diario NO se guardan (solo van en el PDF).
+// =====================================================================
+import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.0.0';
+import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.0.0';
+import { GRUPOS_ROTACION } from './data.js?v=1.0.0';
+
+const emailDe = u => `${u.trim().toLowerCase()}@${DOMINIO_USUARIOS}`;
+export const usuarioValido = u => /^[a-z0-9._-]{3,30}$/.test(u);
+
+export function firebaseConfigurado() {
+  return FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.startsWith('PEGAR');
+}
+
+// ------------------------------------------------------------------ Firebase
+export async function crearFirebaseDB() {
+  const fb = await import('../lib/firebase.js');
+  const app = fb.initializeApp(FIREBASE_CONFIG);
+  const auth = fb.getAuth(app);
+  const fs = fb.getFirestore(app);
+  const col = n => fb.collection(fs, n);
+  const ref = (n, id) => fb.doc(fs, n, id);
+  const lista = async q => (await fb.getDocs(q)).docs.map(d => ({ id: d.id, ...d.data() }));
+
+  async function perfil(uid) {
+    const s = await fb.getDoc(ref('users', uid));
+    return s.exists() ? { uid, ...s.data() } : null;
+  }
+
+  return {
+    modo: 'firebase',
+    onAuth(cb) {
+      fb.onAuthStateChanged(auth, async user => {
+        if (!user) return cb(null);
+        try {
+          const p = await perfil(user.uid);
+          if (!p || p.activo === false) { await fb.signOut(auth); return cb(null, 'Usuario sin acceso o desactivado.'); }
+          // Fecha del último inicio de sesión con contraseña (no cambia al renovar la sesión)
+          const t = Date.parse(user.metadata?.lastSignInTime || '');
+          p.ultimoLogin = Number.isFinite(t) ? new Date(t).toISOString() : null;
+          cb(p);
+        } catch (e) { cb(null, 'Sin permiso para leer el perfil: ' + e.message); }
+      });
+    },
+    async login(usuario, pass) { await fb.signInWithEmailAndPassword(auth, emailDe(usuario), pass); },
+    async logout() { await fb.signOut(auth); },
+    async cambiarPassword(actual, nueva) {
+      const u = auth.currentUser;
+      await fb.reauthenticateWithCredential(u, fb.EmailAuthProvider.credential(u.email, actual));
+      await fb.updatePassword(u, nueva);
+    },
+    async inicializado() {
+      const s = await fb.getDoc(ref('config', 'init'));
+      return s.exists();
+    },
+    async crearPrimerSupervisor({ nombre, usuario, pass }) {
+      // Se crea con una instancia secundaria para que la app principal no
+      // intente leer el perfil antes de que exista (condición de carrera).
+      const sec = fb.initializeApp(FIREBASE_CONFIG, 'inicial-' + Date.now());
+      try {
+        const sa = fb.getAuth(sec), sfs = fb.getFirestore(sec);
+        const cred = await fb.createUserWithEmailAndPassword(sa, emailDe(usuario), pass);
+        const b = fb.writeBatch(sfs);
+        b.set(fb.doc(sfs, 'users', cred.user.uid), { nombre, usuario: usuario.toLowerCase(), rol: 'supervisor', activo: true, telefono: '', email: '' });
+        b.set(fb.doc(sfs, 'config', 'init'), { creado: new Date().toISOString(), por: cred.user.uid });
+        await b.commit();
+        await fb.signOut(sa);
+      } finally { await fb.deleteApp(sec); }
+      await fb.signInWithEmailAndPassword(auth, emailDe(usuario), pass);
+    },
+    async listarUsuarios() { return (await lista(col('users'))).map(u => ({ uid: u.id, ...u })); },
+    async crearUsuario({ nombre, usuario, pass, rol, telefono, email }) {
+      // App secundaria: crear la cuenta sin cerrar la sesión del supervisor.
+      const sec = fb.initializeApp(FIREBASE_CONFIG, 'alta-' + Date.now());
+      try {
+        const sa = fb.getAuth(sec);
+        const cred = await fb.createUserWithEmailAndPassword(sa, emailDe(usuario), pass);
+        await fb.setDoc(ref('users', cred.user.uid), { nombre, usuario: usuario.toLowerCase(), rol, activo: true, telefono: telefono || '', email: email || '' });
+        await fb.signOut(sa);
+        // Si el usuario se volvió a crear (contraseña olvidada), se desactiva el perfil antiguo.
+        const previos = await lista(fb.query(col('users'), fb.where('usuario', '==', usuario.toLowerCase())));
+        for (const p of previos) if (p.id !== cred.user.uid) await fb.updateDoc(ref('users', p.id), { activo: false, reemplazado: true });
+      } finally { await fb.deleteApp(sec); }
+    },
+    async actualizarUsuario(uid, datos) { await fb.updateDoc(ref('users', uid), datos); },
+    async leerConfig() { const s = await fb.getDoc(ref('config', 'envio')); return s.exists() ? s.data() : {}; },
+    async guardarConfig(d) { await fb.setDoc(ref('config', 'envio'), d, { merge: true }); },
+
+    async asignacionesAnio(year) { return lista(fb.query(col('asignaciones'), fb.where('year', '==', year))); },
+    async asignacionesUsuario(usuario) { return lista(fb.query(col('asignaciones'), fb.where('usuario', '==', usuario))); },
+    async guardarAsignacion(a) { const id = asigId(a.year, a.week, a.zona); await fb.setDoc(ref('asignaciones', id), a, { merge: true }); return id; },
+    async borrarAsignacion(id) { await fb.deleteDoc(ref('asignaciones', id)); },
+    async completarAsignacion(id, datos) { await fb.updateDoc(ref('asignaciones', id), datos); },
+    async guardarLote(asigs) {
+      for (let i = 0; i < asigs.length; i += 400) {
+        const b = fb.writeBatch(fs);
+        asigs.slice(i, i + 400).forEach(a => b.set(ref('asignaciones', asigId(a.year, a.week, a.zona)), a, { merge: true }));
+        await b.commit();
+      }
+    },
+
+    async registrarRCA(r) { await fb.addDoc(col('rca'), r); },
+    // ---- Solicitudes de material
+    async leerListasSol() { const d = await fb.getDoc(ref('config', 'listasSolicitud')); return d.exists() ? d.data() : {}; },
+    async crearSolicitud(sol, fotos) {
+      const r = fb.doc(col('solicitudes'));
+      await fb.setDoc(r, sol);
+      for (const f of fotos) await fb.addDoc(fb.collection(fs, 'solicitudes', r.id, 'fotos'), f);
+      return r.id;
+    },
+    async actualizarSolicitud(id, datos) { await fb.updateDoc(ref('solicitudes', id), datos); },
+    async leerSolicitud(id) { const d = await fb.getDoc(ref('solicitudes', id)); return d.exists() ? { id, ...d.data() } : null; },
+    async solicitudesUsuario(usuario) { return lista(fb.query(col('solicitudes'), fb.where('usuario', '==', usuario))); },
+    async solicitudesPorEstado(estados) { return lista(fb.query(col('solicitudes'), fb.where('estado', 'in', estados))); },
+    async todasSolicitudes() { return lista(col('solicitudes')); },
+    // ---- Programación publicada desde la Excel y partes de turno
+    async leerProgramacion(id) { const d = await fb.getDoc(ref('programacion', id)); return d.exists() ? { id, ...d.data() } : null; },
+    async partesRango(desde, hasta) { return lista(fb.query(col('partes'), fb.where('fecha', '>=', desde), fb.where('fecha', '<=', hasta))); },
+    async partesUsuario(usuario) { return lista(fb.query(col('partes'), fb.where('usuario', '==', usuario))); },
+    async leerParte(id) { const d = await fb.getDoc(ref('partes', id)); return d.exists() ? { id, ...d.data() } : null; },
+    async guardarParte(id, datos) { const { id: _x, ...resto } = datos; await fb.setDoc(ref('partes', id), resto); },
+    async borrarParte(id) { await fb.deleteDoc(ref('partes', id)); },
+    async partesAnterioresA(fecha) { return lista(fb.query(col('partes'), fb.where('fecha', '<', fecha))); },
+    async fotosSolicitud(id) { return lista(fb.collection(fs, 'solicitudes', id, 'fotos')); },
+    async borrarFotosSolicitud(id) {
+      const l = await lista(fb.collection(fs, 'solicitudes', id, 'fotos'));
+      for (const f of l) await fb.deleteDoc(fb.doc(fs, 'solicitudes', id, 'fotos', f.id));
+      return l.length;
+    },
+    async listarRCA(year) { return lista(fb.query(col('rca'), fb.where('fecha', '>=', `${year}-01-01`), fb.where('fecha', '<=', `${year}-12-31`))); },
+    async listarAcciones() { return lista(col('acciones')); },
+    async guardarAccion(a) {
+      const { id, ...d } = a;
+      if (id) { await fb.setDoc(ref('acciones', id), d); return id; }
+      return (await fb.addDoc(col('acciones'), d)).id;
+    },
+    async borrarAccion(id) { await fb.deleteDoc(ref('acciones', id)); },
+  };
+}
+
+// ------------------------------------------------------------------ Demo
+export function crearDemoDB() {
+  const users = [
+    { uid: 'u0', nombre: 'Supervisor Demo', usuario: 'supervisor', rol: 'supervisor', activo: true, telefono: '', email: '' },
+    { uid: 'u1', nombre: 'Javier Lumbreras', usuario: 'jlumbreras', rol: 'tecnico', activo: true, codigoMaximo: 'AESJALU' },
+    { uid: 'u2', nombre: 'Francisco Soriano', usuario: 'fsoriano', rol: 'tecnico', activo: true, codigoMaximo: 'AESFRSO' },
+    { uid: 'u3', nombre: 'Rafael Nieto', usuario: 'rnieto', rol: 'tecnico', activo: true, codigoMaximo: 'AESRANI' },
+    { uid: 'u4', nombre: 'David Ranea', usuario: 'dranea', rol: 'tecnico', activo: true, codigoMaximo: 'AESDARA' },
+  ];
+  const pass = { supervisor: 'demo', jlumbreras: 'demo', fsoriano: 'demo', rnieto: 'demo', dranea: 'demo' };
+  const asig = new Map();
+  let acciones = [
+    { id: 'a1', item: 1, fechaApertura: '2026-11-10', problema: 'Bidón de aceite hidráulico por debajo de 1/4 (Zona 5)', solucion: 'Pedir reposición a almacén', quien: 'Francisco Soriano', fechaObjetivo: '2026-11-20', st: 'Cerrada', zona: 5 },
+    { id: 'a2', item: 2, fechaApertura: '2026-11-24', problema: 'Estantería de tornillería sin identificar (Zona 1)', solucion: 'Etiquetar ubicaciones', quien: 'Rafael Nieto', fechaObjetivo: '2026-12-12', st: 'En curso', zona: 1 },
+  ];
+  let config = { email: '', whatsapp: '' };
+  const sols = new Map(), fotosSol = new Map();
+  sols.set('s1', { codigo: 'APP-261201-0915-A1B2', creado: '2026-12-01T09:15:00.000Z', usuario: 'fsoriano', tecnico: 'Francisco Soriano', prioridad: 'Alta',
+    tipoSol: 'OT/ID', ot: '', otPendiente: true, tipoCompra: 'Correctivo', cc: '', equipo: 'LLENADORA', obs: 'Para el cambio de mañana',
+    lineas: [{ descripcion: 'RODAMIENTO 6205-2RS C3', referencia: '6205-2RSH/C3', proveedor: 'SKF', cantidad: 2, unidad: 'UND', cantAlm: '', nFotos: 0 }],
+    estado: 'pendiente', nFotos: 0 });
+  // Más solicitudes de ejemplo (fechas relativas a hoy) para ver todos los estados
+  {
+    const hace = d => new Date(Date.now() - d * 864e5);
+    const iso = d => hace(d).toISOString(), dmy = d => { const x = hace(d); return `${String(x.getDate()).padStart(2, '0')}/${String(x.getMonth() + 1).padStart(2, '0')}/${x.getFullYear()}`; };
+    const base = (cod, dias, desc, extra) => ({ codigo: cod, creado: iso(dias), usuario: 'jlumbreras', tecnico: 'Javier Lumbreras', prioridad: 'Media', tipoSol: 'OT/ID',
+      ot: 'ES3250101', otPendiente: false, tipoCompra: 'Correctivo', cc: '', equipo: 'ENVASADORA', obs: '', nFotos: 0,
+      lineas: [{ descripcion: desc, referencia: 'SIN REFERENCIA', proveedor: 'NO CONOCIDO', cantidad: 1, unidad: 'UND', cantAlm: '', nFotos: 0 }], ...extra });
+    sols.set('s2', base('APP-261120-0800-B001', 13, 'CORREA DENTADA HTD 8M-1200', { estado: 'importada', cc: 'MANTENIMIENTO', validadoEn: iso(12),
+      importado: { sol: ['SOL-01234'], en: iso(11) }, statusExcel: 'PEDIDO', plazo: dmy(-3), finalizado: false }));
+    sols.set('s3', base('APP-261115-1000-B002', 18, 'SENSOR INDUCTIVO M12 PNP', { estado: 'importada', cc: 'MANTENIMIENTO', validadoEn: iso(17),
+      importado: { sol: ['SOL-01210'], en: iso(16) }, statusExcel: 'ENTREGADO', entregaReal: dmy(3), finalizado: true, sincronizadoEn: iso(2) }));
+    sols.set('s4', base('APP-261101-0900-B003', 32, 'MOTORREDUCTOR 0,37 KW', { estado: 'importada', cc: 'MANTENIMIENTO', validadoEn: iso(31),
+      importado: { sol: ['SOL-01188'], en: iso(30) }, statusExcel: 'ENTREGADO', entregaReal: dmy(12), finalizado: true, sincronizadoEn: iso(12) }));
+    sols.set('s5', base('APP-261122-1100-B004', 11, 'JUNTA TÓRICA 40X3 NBR', { estado: 'rechazada', motivo: 'Hay stock en almacén', validadoEn: iso(10) }));
+    sols.set('s6', base('APP-261105-1200-B005', 28, 'FUSIBLE 10X38 4A', { estado: 'anulada', anuladoEn: iso(27) }));
+  }
+  const rcas = [
+    { rid: 'RCA-20261103-0815', nivel: 2, fecha: '2026-11-03', horas: 3.5, area: 'Envasadora', equipo: 'Envasadora', componente: 'Cinta de salida', modo: 'Desalineación', tecnico: 'David Ranea', usuario: 'dranea' },
+    { rid: 'RCA+-20261117-2240', nivel: 3, fecha: '2026-11-17', horas: 9.25, area: 'Sala compresores', equipo: 'Compresor GA 55VSD+FF', componente: 'Rodamiento motor', modo: 'Sobrecalentamiento', tecnico: 'Rafael Nieto', usuario: 'rnieto' },
+  ];
+  let actual = null, cb = () => {};
+  // Prueba del aviso de 30 días en modo demo: ?demo=1&caducada=1
+  const forzarCaducada = new URLSearchParams(location.search).has('caducada');
+
+  // Planificación de ejemplo: rotación de la Excel desde la semana 1 del año en curso.
+  const { year, week } = isoWeek();
+  const tecs = users.filter(u => u.rol === 'tecnico');
+  for (let w = 1; w <= Math.min(weeksInYear(year), week + 4); w++) {
+    GRUPOS_ROTACION.forEach((grupo, gi) => {
+      const t = tecs[(gi + w - 1) % tecs.length];
+      grupo.forEach(z => {
+        const a = { year, week: w, zona: z, usuario: t.usuario, tecnico: t.nombre, estado: 'pendiente' };
+        // Histórico simulado (determinista) para que las estadísticas muestren datos.
+        if (w < week - 1) {
+          const r = (w * 7 + z * 3) % 10;
+          if (r === 0) a.estado = 'no_realizado';
+          else Object.assign(a, { estado: 'realizado', fecha: `${year}-01-01`, realizadoPor: t.nombre, nok: r < 3 ? 2 : 0, nokAbiertos: r < 2 ? 1 : 0, scoreAuto: r < 2 ? 1 : 2 });
+        }
+        asig.set(asigId(year, w, z), a);
+      });
+    });
+  }
+  // Programación publicada (como la envía la macro PublicarApp) y partes de ejemplo
+  const prog = new Map(), partes = new Map();
+  {
+    const f2 = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const lunes = off => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + off * 7); return d; };
+    const descs = ['ENC-010_N2 - Preventivo mensual ENCAJADO - Formadora de cajas', 'LLE-200_N2 - Preventivo mensual LLENADORA - Conformadores',
+      'SAL-110_N1 - Preventivo semanal SALADERO - Puente grúa', 'CAL-020_N2 - Preventivo mensual CALDERA VAPOR - Bombas', 'COM-055_N3 - Preventivo trimestral COMPRESORES - GA 55',
+      'ENV-300_N2 - Preventivo mensual ENVASADORA - Baño María', 'DEP-010_N1 - Preventivo semanal DEPURADORA', 'FAB-390_N2 - Preventivo mensual FABRICACIÓN - Separador de moldes'];
+    const codigos = ['AESJALU', 'AESFRSO', 'AESRANI', 'AESDARA'];
+    [-1, 0, 1].forEach(off => {
+      const l = lunes(off), { year: y, week: w } = isoWeek(l), hoyD = new Date();
+      const ots = [];
+      for (let i = 0; i < 12; i++) {
+        const ini = new Date(l); ini.setDate(ini.getDate() + (i % 5)); ini.setHours(8 + (i % 3) * 2);
+        const fin = new Date(ini); fin.setHours(ini.getHours() + 1, 30);
+        const hecha = off < 0 ? i % 4 !== 3 : off === 0 ? (fin < hoyD && i % 3 !== 2) : false;
+        ots.push({ ot: 'ES33' + String(23000 + off * 100 + i).padStart(5, '0'), desc: descs[i % descs.length], tec: codigos[i % 4], ini: `${f2(ini)} ${String(ini.getHours()).padStart(2, '0')}:00`,
+          horas: 1.5, estado: hecha ? 'CLOSE' : 'APPR', fin: hecha ? `${f2(fin)} ${String(fin.getHours()).padStart(2, '0')}:30` : '',
+          res: hecha ? 'Cumplida' : (off < 0 ? 'No realizada (pendiente)' : 'No realizada (pendiente)') });
+      }
+      if (off === 0) ots[1].res = 'Excluida: arrastrada';
+      const comp = ots.filter(o => !o.res.startsWith('Excluida')).length, cump = ots.filter(o => o.res === 'Cumplida').length;
+      const fin = new Date(l); fin.setDate(fin.getDate() + 6);
+      prog.set(`${y}-${String(w).padStart(2, '0')}`, { clave: y * 100 + w, anio: y, semana: w, desde: f2(l), hasta: f2(fin), estado: off < 0 ? 'CERRADA' : off === 0 ? 'EN CURSO' : 'A PROGRAMAR',
+        cerrada: off < 0, kpi: { planificadas: 12, excluidas: 12 - comp, computables: comp, cumplidas: cump, enDia: Math.floor(cump / 2), enMes: cump, pct: comp ? cump / comp : 0 },
+        ots, datosHasta: `${f2(new Date())} 08:00`, publicado: `${f2(new Date())} 08:05`, publicadoPor: 'supervisor' });
+      if (off === 0) {
+        // parte de hoy de Javier, planificado por el supervisor
+        const hoyS = f2(new Date());
+        partes.set(`${hoyS}_jlumbreras_manana`, { fecha: hoyS, turno: 'Mañana', usuario: 'jlumbreras', tecnico: 'Javier Lumbreras', estado: 'planificado', creadoPor: 'Supervisor Demo',
+          tareas: [
+            { id: 't1', origen: 'fija', ot: '', desc: 'PREVENTIVOS', horaIni: '', horaFin: '', estado: '', parada: '', comentario: '' },
+            { id: 't2', origen: 'fija', ot: '', desc: 'DEPURADORA + REGISTRO DIARIO', horaIni: '', horaFin: '', estado: '', parada: '', comentario: '' },
+            { id: 't3', origen: 'plan', ot: ots[0].ot, desc: ots[0].desc, horaIni: '', horaFin: '', estado: '', parada: '', comentario: '' },
+            { id: 't4', origen: 'plan', ot: ots[2].ot, desc: ots[2].desc, horaIni: '', horaFin: '', estado: 'F', parada: '', comentario: '' }],
+          seguridad: { ok: false }, cambioTurno: '', actualizado: new Date().toISOString(), actualizadoPor: 'Supervisor Demo' });
+      }
+    });
+  }
+  const copia = o => JSON.parse(JSON.stringify(o));
+  const delay = v => new Promise(r => setTimeout(() => r(v), 60));
+
+  return {
+    modo: 'demo',
+    onAuth(f) {
+      cb = f;
+      if (forzarCaducada) actual = { ...users[1], ultimoLogin: new Date(Date.now() - 40 * 864e5).toISOString() };
+      setTimeout(() => cb(actual), 0);
+    },
+    async login(u, p) {
+      const us = users.find(x => x.usuario === u.trim().toLowerCase());
+      if (!us || pass[us.usuario] !== p) throw { code: 'auth/invalid-credential' };
+      if (us.activo === false) throw { code: 'auth/user-disabled' };
+      actual = { ...us, ultimoLogin: new Date().toISOString() }; cb(copia(actual));
+    },
+    async logout() { actual = null; cb(null); },
+    async cambiarPassword(a, n) { if (pass[actual.usuario] !== a) throw { code: 'auth/wrong-password' }; pass[actual.usuario] = n; },
+    async inicializado() { return true; },
+    async crearPrimerSupervisor() {},
+    async listarUsuarios() { return delay(copia(users)); },
+    async crearUsuario(d) {
+      if (users.some(u => u.usuario === d.usuario)) throw { code: 'auth/email-already-in-use' };
+      users.push({ uid: 'u' + Date.now(), nombre: d.nombre, usuario: d.usuario, rol: d.rol, activo: true, telefono: d.telefono || '', email: d.email || '' });
+      pass[d.usuario] = d.pass;
+    },
+    async actualizarUsuario(uid, d) { Object.assign(users.find(u => u.uid === uid), d); },
+    async leerConfig() { return copia(config); },
+    async guardarConfig(d) { config = { ...config, ...d }; },
+    async asignacionesAnio(y) { return delay([...asig.entries()].filter(([, a]) => a.year === y).map(([id, a]) => ({ id, ...copia(a) }))); },
+    async asignacionesUsuario(u) { return delay([...asig.entries()].filter(([, a]) => a.usuario === u).map(([id, a]) => ({ id, ...copia(a) }))); },
+    async guardarAsignacion(a) { const id = asigId(a.year, a.week, a.zona); asig.set(id, { ...(asig.get(id) || {}), ...copia(a) }); return id; },
+    async borrarAsignacion(id) { asig.delete(id); },
+    async completarAsignacion(id, d) { Object.assign(asig.get(id), copia(d)); },
+    async guardarLote(l) { l.forEach(a => this.guardarAsignacion(a)); },
+    async registrarRCA(r) { rcas.push(copia(r)); },
+    async leerListasSol() { return {}; },
+    async crearSolicitud(sol, fotos) { const id = 's' + Date.now(); sols.set(id, copia(sol)); fotosSol.set(id, copia(fotos)); return id; },
+    async actualizarSolicitud(id, d) { Object.assign(sols.get(id), copia(d)); },
+    async leerSolicitud(id) { return sols.has(id) ? { id, ...copia(sols.get(id)) } : null; },
+    async solicitudesUsuario(u) { return delay([...sols.entries()].filter(([, s]) => s.usuario === u).map(([id, s]) => ({ id, ...copia(s) }))); },
+    async solicitudesPorEstado(e) { return delay([...sols.entries()].filter(([, s]) => e.includes(s.estado)).map(([id, s]) => ({ id, ...copia(s) }))); },
+    async todasSolicitudes() { return delay([...sols.entries()].map(([id, s]) => ({ id, ...copia(s) }))); },
+    async leerProgramacion(id) { return delay(prog.has(id) ? { id, ...copia(prog.get(id)) } : null); },
+    async partesRango(a, b) { return delay([...partes.entries()].filter(([, p]) => p.fecha >= a && p.fecha <= b).map(([id, p]) => ({ id, ...copia(p) }))); },
+    async partesUsuario(u) { return delay([...partes.entries()].filter(([, p]) => p.usuario === u).map(([id, p]) => ({ id, ...copia(p) }))); },
+    async leerParte(id) { return delay(partes.has(id) ? { id, ...copia(partes.get(id)) } : null); },
+    async guardarParte(id, d) { const { id: _x, ...resto } = copia(d); partes.set(id, resto); },
+    async borrarParte(id) { partes.delete(id); },
+    async partesAnterioresA(f) { return delay([...partes.entries()].filter(([, p]) => p.fecha < f).map(([id, p]) => ({ id, ...copia(p) }))); },
+    async fotosSolicitud(id) { return delay(copia(fotosSol.get(id) || [])); },
+    async borrarFotosSolicitud(id) { const n = (fotosSol.get(id) || []).length; fotosSol.delete(id); return n; },
+    async listarRCA(y) { return delay(copia(rcas.filter(r => (r.fecha || '').startsWith(String(y))))); },
+    async listarAcciones() { return delay(copia(acciones)); },
+    async guardarAccion(a) {
+      if (a.id) { acciones = acciones.map(x => x.id === a.id ? copia(a) : x); return a.id; }
+      const id = 'a' + Date.now(); acciones.push({ ...copia(a), id }); return id;
+    },
+    async borrarAccion(id) { acciones = acciones.filter(a => a.id !== id); },
+  };
+}
+
+export function mensajeError(e) {
+  const c = e?.code || '';
+  const m = {
+    'auth/invalid-credential': 'Usuario o contraseña incorrectos.',
+    'auth/wrong-password': 'Contraseña incorrecta.',
+    'auth/user-not-found': 'Usuario no encontrado.',
+    'auth/user-disabled': 'Usuario desactivado.',
+    'auth/email-already-in-use': 'Ese nombre de usuario ya existe.',
+    'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres.',
+    'auth/too-many-requests': 'Demasiados intentos. Espere unos minutos.',
+    'auth/network-request-failed': 'Sin conexión a internet.',
+    'permission-denied': 'Sin permiso para esta operación.',
+  };
+  return m[c] || e?.message || String(e);
+}

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#96142D">
+  <script>try{var t=localStorage.getItem("qmo_tema")||"claro";var d=t==="oscuro"||(t==="auto"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light";if(localStorage.getItem("qmo_idioma")==="en")document.documentElement.lang="en";}catch(e){}</script>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Quant Toledo">
+  <title>Quant Maintenance - Toledo</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="img/icon-192.png">
+  <link rel="apple-touch-icon" href="img/icon-192.png">
+  <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+  <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
+  <link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin>
+  <link rel="modulepreload" href="lib/firebase.js">
+  <link rel="stylesheet" href="css/app.css?v=1.0.0">
+  <!-- jsPDF se carga solo cuando se genera el primer PDF (js/pdf.js) -->
+  <script type="module" src="js/app.js?v=1.0.0"></script>
+</head>
+<body>
+  <header class="topbar">
+    <img src="img/quant-logo-hd.png" alt="Quant" class="logo">
+    <div class="appname">Maintenance · Toledo</div>
+    <div id="usuario-top" class="user-top"></div>
+  </header>
+  <div id="banner"></div>
+  <main id="view"><div class="cargando">Cargando…</div></main>
+  <nav id="nav" class="bottomnav hidden"></nav>
+</body>
+</html>

@@ -1,0 +1,107 @@
+rules_version = '2';
+// Reglas de seguridad — Quant Maintenance - Toledo
+// Copiar TODO este texto en Firebase > Firestore Database > Reglas > Publicar.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn()   { return request.auth != null; }
+    function me()         { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function hasProfile() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function active()     { return hasProfile() && me().activo == true; }
+    function supervisor() { return active() && me().rol == 'supervisor'; }
+    function initDone()   { return exists(/databases/$(database)/documents/config/init); }
+
+    // ---- Usuarios -------------------------------------------------------
+    match /users/{uid} {
+      allow read: if active() || (signedIn() && request.auth.uid == uid);
+      // Alta normal: solo supervisores. Alta inicial: el primer supervisor
+      // se crea a sí mismo una única vez (junto con config/init).
+      allow create: if supervisor()
+        || (signedIn() && request.auth.uid == uid && !initDone()
+            && request.resource.data.rol == 'supervisor'
+            && existsAfter(/databases/$(database)/documents/config/init));
+      allow update: if supervisor();
+      allow delete: if false;
+    }
+
+    // ---- Configuración --------------------------------------------------
+    match /config/init {
+      allow read: if true;
+      allow create: if signedIn() && !initDone()
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.rol == 'supervisor';
+      allow update, delete: if false;
+    }
+    match /config/envio {
+      allow read: if active();
+      allow write: if supervisor();
+    }
+
+    // ---- Planificación y estado de los 5S ------------------------------
+    match /asignaciones/{id} {
+      allow read: if active();
+      allow create, delete: if supervisor();
+      allow update: if supervisor()
+        || (active()
+            && resource.data.usuario == me().usuario
+            && resource.data.estado == 'pendiente'
+            && request.resource.data.estado == 'realizado'
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['estado', 'fecha', 'completadoEn', 'realizadoPor', 'nok', 'nokAbiertos', 'scoreAuto', 'items']));
+    }
+
+    match /config/listasSolicitud {
+      allow read: if active();
+      allow write: if supervisor();
+    }
+
+    // ---- Solicitudes de material (técnico crea; supervisor valida; la Excel importa)
+    match /solicitudes/{id} {
+      allow read: if supervisor() || (active() && resource.data.usuario == me().usuario);
+      allow create: if active() && request.resource.data.usuario == me().usuario
+        && request.resource.data.estado == 'pendiente';
+      allow update: if supervisor()
+        || (active() && resource.data.usuario == me().usuario && resource.data.estado == 'pendiente'
+            && request.resource.data.estado == 'anulada'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'anuladoEn']));
+      allow delete: if supervisor();
+      match /fotos/{f} {
+        allow read: if supervisor()
+          || (active() && get(/databases/$(database)/documents/solicitudes/$(id)).data.usuario == me().usuario);
+        allow create: if active()
+          && get(/databases/$(database)/documents/solicitudes/$(id)).data.usuario == me().usuario;
+        allow update: if false;
+        allow delete: if supervisor();
+      }
+    }
+
+    // ---- Partes de turno (se conservan 90 días; el oficial es el PDF firmado) ----
+    // id "AAAA-MM-DD_usuario_turno". El supervisor planifica; el técnico rellena el suyo.
+    match /partes/{id} {
+      allow read: if supervisor() || (active() && resource.data.usuario == me().usuario);
+      allow create: if supervisor() || (active() && request.resource.data.usuario == me().usuario);
+      allow update: if supervisor()
+        || (active() && resource.data.usuario == me().usuario && request.resource.data.usuario == resource.data.usuario);
+      allow delete: if supervisor();
+    }
+
+    // ---- Programación semanal publicada desde la Excel de seguimiento ----
+    // Documentos "AAAA-SS" (semana) y "resumen-AAAA". Solo los escribe un supervisor (macro PublicarApp).
+    match /programacion/{id} {
+      allow read: if active();
+      allow write: if supervisor();
+    }
+
+    // ---- Registro mínimo de RCA (el contenido solo va en el PDF) -------
+    match /rca/{id} {
+      allow read: if supervisor();
+      allow create: if active() && request.resource.data.usuario == me().usuario;
+      allow update, delete: if supervisor();
+    }
+
+    // ---- Plan de acciones ----------------------------------------------
+    match /acciones/{id} {
+      allow read: if active();
+      allow write: if supervisor();
+    }
+  }
+}
