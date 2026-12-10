@@ -6,9 +6,9 @@
 //  plan de acciones y datos de envío. Las respuestas de los checklists,
 //  las fotos y el registro diario NO se guardan (solo van en el PDF).
 // =====================================================================
-import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.0.4';
-import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.0.4';
-import { GRUPOS_ROTACION } from './data.js?v=1.0.4';
+import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.0.5';
+import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.0.5';
+import { GRUPOS_ROTACION } from './data.js?v=1.0.5';
 
 const emailDe = u => `${u.trim().toLowerCase()}@${DOMINIO_USUARIOS}`;
 export const usuarioValido = u => /^[a-z0-9._-]{3,30}$/.test(u);
@@ -254,7 +254,7 @@ export function crearDemoDB() {
         partes.set(`${hoyS}_jlumbreras_manana`, { fecha: hoyS, turno: 'Mañana', usuario: 'jlumbreras', tecnico: 'Javier Lumbreras', estado: 'planificado', creadoPor: 'Supervisor Demo',
           tareas: [
             { id: 't1', origen: 'fija', ot: '', desc: 'PREVENTIVOS', horaIni: '', horaFin: '', estado: '', parada: '', comentario: '' },
-            { id: 't2', origen: 'fija', ot: '', desc: 'DEPURADORA + REGISTRO DIARIO', horaIni: '', horaFin: '', estado: '', parada: '', comentario: '' },
+            { id: 't2', origen: 'fija', ot: '', desc: 'REGISTRO DIARIO (BACTOFUGADORA / SOPLANTE)', horaIni: '', horaFin: '', estado: '', parada: '', comentario: '' },
             { id: 't3', origen: 'plan', ot: ots[0].ot, desc: ots[0].desc, horaIni: '', horaFin: '', estado: '', parada: '', comentario: '' },
             { id: 't4', origen: 'plan', ot: ots[2].ot, desc: ots[2].desc, horaIni: '', horaFin: '', estado: 'F', parada: '', comentario: '' }],
           seguridad: { ok: false }, cambioTurno: '', actualizado: new Date().toISOString(), actualizadoPor: 'Supervisor Demo' });

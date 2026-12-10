@@ -4,11 +4,15 @@
 //  El correo de soporte NO va en el código: lo configura un supervisor
 //  en Más → Soporte (se guarda en config/envio.soporteCorreo).
 // =====================================================================
-import { h, toast, fmtDateTime } from './utils.js?v=1.0.4';
-import { idioma, setIdioma, IDIOMAS, tema, setTema, TEMAS, tr } from './i18n.js?v=1.0.4';
+import { h, toast, fmtDateTime } from './utils.js?v=1.0.5';
+import { idioma, setIdioma, IDIOMAS, tema, setTema, TEMAS, tr } from './i18n.js?v=1.0.5';
 
 const SOPORTE = { anio: 2026, dev: 'Rodrigo Souza' };
-const DOCS = [];   // Toledo: manuales pendientes (se añadirán en docs/)
+const DOCS = [
+  { f: 'docs/Manual_usuario.pdf', t: 'Manual de usuario (PDF)', sup: false },
+  { f: 'docs/Guia_rapida.pdf', t: 'Guía rápida (PDF)', sup: false },
+  { f: 'docs/Manual_tecnico.pdf', t: 'Manual técnico (PDF)', sup: true },
+];
 
 export function crearModuloMas(ctx) {
   const { S, navegar, esSup, SOL, PAR, APP_VERSION, vistaCuenta, vistaUsuarios } = ctx;
