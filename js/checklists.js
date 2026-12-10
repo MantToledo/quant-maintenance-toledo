@@ -6,8 +6,8 @@
 //   · Check list SOPLANTE (semanal, como la hoja de papel) → chkSoplante
 //  Un registro se puede corregir o borrar mientras no esté importado.
 // =====================================================================
-import { h, toast, confirmar, pad2, isoWeek, mondayOf, fmtDate, fmtDateTime } from './utils.js?v=1.0.6';
-import { tr } from './i18n.js?v=1.0.6';
+import { h, toast, confirmar, pad2, isoWeek, mondayOf, fmtDate, fmtDateTime } from './utils.js?v=1.0.7';
+import { tr } from './i18n.js?v=1.0.7';
 
 export const CHECKS = {
   bacto: { col: 'chkBacto', titulo: 'Check list diario BACTOFUGADORA', ic: '🧪', color: '#2494A2',

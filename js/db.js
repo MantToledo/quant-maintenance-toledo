@@ -6,9 +6,9 @@
 //  plan de acciones y datos de envío. Las respuestas de los checklists,
 //  las fotos y el registro diario NO se guardan (solo van en el PDF).
 // =====================================================================
-import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.0.6';
-import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.0.6';
-import { GRUPOS_ROTACION } from './data.js?v=1.0.6';
+import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.0.7';
+import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.0.7';
+import { GRUPOS_ROTACION } from './data.js?v=1.0.7';
 
 const emailDe = u => `${u.trim().toLowerCase()}@${DOMINIO_USUARIOS}`;
 export const usuarioValido = u => /^[a-z0-9._-]{3,30}$/.test(u);
@@ -108,6 +108,13 @@ export async function crearFirebaseDB() {
     async listarAprendido() { return lista(col('rcaAprendido')); },
     async aprender(id, d) { await fb.setDoc(ref('rcaAprendido', id), d); },
     async borrarAprendido(id) { await fb.deleteDoc(ref('rcaAprendido', id)); },
+    // ---- Permisos de trabajo TGT
+    async crearPermiso(d) { return (await fb.addDoc(col('permisos'), d)).id; },
+    async actualizarPermiso(id, d) { await fb.updateDoc(ref('permisos', id), d); },
+    async leerPermiso(id) { const x = await fb.getDoc(ref('permisos', id)); return x.exists() ? { id, ...x.data() } : null; },
+    async permisosUsuario(u) { return lista(fb.query(col('permisos'), fb.where('usuario', '==', u))); },
+    async permisosAnio(y) { return lista(fb.query(col('permisos'), fb.where('fechaIni', '>=', `${y}-01-01`), fb.where('fechaIni', '<=', `${y}-12-31`))); },
+    async borrarPermiso(id) { await fb.deleteDoc(ref('permisos', id)); },
     // ---- Solicitudes de material
     async leerListasSol() { const d = await fb.getDoc(ref('config', 'listasSolicitud')); return d.exists() ? d.data() : {}; },
     async crearSolicitud(sol, fotos) {
@@ -199,6 +206,7 @@ export function crearDemoDB() {
         pImp: 0.62, pAsp: -10, visual: 'OK', responsable: '217 (J.C)', obs: n === 2 ? 'Manómetro marca 0,1 bar por avería' : '', usuario: 'jlumbreras', tecnico: 'Javier Lumbreras', creado: new Date().toISOString() });
     }
   }
+  const permisos = new Map(); let permSeq = 0;
   const aprendido = new Map([['modo_cavitacion', { tipo: 'modo', texto: 'Cavitación', usuario: 'jlumbreras', nombre: 'Demo', creado: '2026-01-01T00:00:00Z' }]]);
   const rcas = [
     { rid: 'RCA-20261103-0815', nivel: 2, fecha: '2026-11-03', horas: 3.5, area: 'Envasadora', equipo: 'Envasadora', componente: 'Cinta de salida', modo: 'Desalineación', tecnico: 'David Ranea', usuario: 'dranea' },
@@ -304,6 +312,12 @@ export function crearDemoDB() {
     async listarAprendido() { return delay([...aprendido.entries()].map(([id, a]) => ({ id, ...copia(a) }))); },
     async aprender(id, d) { aprendido.set(id, copia(d)); },
     async borrarAprendido(id) { aprendido.delete(id); },
+    async crearPermiso(d) { const id = 'pt' + (++permSeq); permisos.set(id, copia(d)); return id; },
+    async actualizarPermiso(id, d) { Object.assign(permisos.get(id), copia(d)); },
+    async leerPermiso(id) { return delay(permisos.has(id) ? { id, ...copia(permisos.get(id)) } : null); },
+    async permisosUsuario(u) { return delay([...permisos.entries()].filter(([, p]) => p.usuario === u).map(([id, p]) => ({ id, ...copia(p) }))); },
+    async permisosAnio(y) { return delay([...permisos.entries()].filter(([, p]) => (p.fechaIni || '').startsWith(String(y))).map(([id, p]) => ({ id, ...copia(p) }))); },
+    async borrarPermiso(id) { permisos.delete(id); },
     async leerListasSol() { return {}; },
     async crearSolicitud(sol, fotos) { const id = 's' + Date.now(); sols.set(id, copia(sol)); fotosSol.set(id, copia(fotos)); return id; },
     async actualizarSolicitud(id, d) { Object.assign(sols.get(id), copia(d)); },

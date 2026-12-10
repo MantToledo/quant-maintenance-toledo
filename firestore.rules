@@ -121,6 +121,17 @@ service cloud.firestore {
       allow update, delete: if supervisor();
     }
 
+    // ---- Permisos de trabajo TGT (caliente, LOTO, altura, espacios confinados) ----
+    // El técnico crea el suyo (abierto) y lo completa/cierra mientras esté abierto. El supervisor ve y borra todos.
+    match /permisos/{id} {
+      allow read: if supervisor() || (active() && resource.data.usuario == me().usuario);
+      allow create: if active() && request.resource.data.usuario == me().usuario && request.resource.data.estado == 'abierto';
+      allow update: if supervisor()
+        || (active() && resource.data.usuario == me().usuario && resource.data.estado == 'abierto'
+            && request.resource.data.usuario == resource.data.usuario && request.resource.data.tipo == resource.data.tipo);
+      allow delete: if supervisor();
+    }
+
     // ---- RCA: modos de falla y síntomas aprendidos (nuevos textos de los técnicos) ----
     match /rcaAprendido/{id} {
       allow read: if active();

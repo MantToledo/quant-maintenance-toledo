@@ -394,3 +394,34 @@ input[type=time]::-webkit-date-and-time-value { text-align: left; }
 
 /* RCA: quitar término aprendido */
 .chip-x { border: 0; background: none; color: var(--rojo, #F53F5B); font-weight: 700; padding: 0 2px; min-height: 0; cursor: pointer; }
+
+/* ---------- Permisos de trabajo TGT ---------- */
+.pt-cab { display: flex; align-items: center; gap: 10px; border-top: 4px solid #C00000; }
+.pt-logo { width: 54px; height: auto; flex-shrink: 0; }
+.pt-tit { font-weight: 700; font-size: 16px; line-height: 1.2; }
+.pt-sec { padding: 0 0 8px; overflow: hidden; }
+.pt-sec > *:not(.pt-banda) { margin-left: 12px; margin-right: 12px; }
+.pt-banda { font-weight: 700; font-size: 13.5px; padding: 6px 12px; margin-bottom: 8px; text-transform: none; }
+.pt-sec.pt-bloq { opacity: .75; }
+.pt-info { font-size: 13.5px; color: var(--grisT); margin: 6px 0; }
+.pt-aviso { font-size: 13.5px; font-weight: 700; color: #A3122A; margin: 6px 0; }
+.pt-sub { font-weight: 700; margin: 8px 0 2px; }
+.pt-chk { display: flex; align-items: flex-start; gap: 8px; width: calc(100% - 24px); text-align: left; background: var(--sup); color: var(--tx);
+  border: 1px solid var(--grisL); border-radius: 8px; padding: 9px 10px; margin-top: 6px; font-weight: 400; min-height: 44px; }
+.pt-chk .pt-box { font-size: 22px; line-height: 1; color: var(--grisT); }
+.pt-chk.sel { border-color: var(--verde); background: var(--verdeS); }
+.pt-chk.sel .pt-box { color: #006B3A; }
+.pt-sn label { font-weight: 400; }
+.pt-grupo { border: 1px dashed var(--grisM); border-radius: 8px; padding: 8px; margin-top: 8px; }
+.pt-firma .fila { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.pt-firma-img { flex: 1; min-height: 44px; border: 1px solid var(--grisL); border-radius: 8px; display: flex; align-items: center; justify-content: center; background: #fff; }
+.pt-firma-img img { max-height: 56px; max-width: 100%; }
+.modal-fondo { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 10px; }
+.firma-modal { background: var(--sup); border-radius: var(--r); padding: 12px; width: 100%; max-width: 640px; }
+.firma-cv { width: 100%; height: auto; aspect-ratio: 600 / 220; background: #fff; border: 2px solid var(--azul); border-radius: 8px; touch-action: none; }
+.pt-item { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
+.pt-item .grow { flex: 1; min-width: 0; }
+.pt-ic { font-size: 24px; }
+.pt-gas input { width: 100%; min-width: 60px; }
+.chip.hecho:not(.sel) { border-color: var(--verde); }
+p.c { text-align: center; }

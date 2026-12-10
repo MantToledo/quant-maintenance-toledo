@@ -5,13 +5,13 @@
 //  En Firebase solo se guarda un registro mínimo (fecha, nivel, horas,
 //  área, equipo, componente, modo de falla, técnico) para estadísticas.
 // =====================================================================
-import { h, toast, confirmar, comprimirFoto, fmtDate, fmtDateTime, pad2 } from './utils.js?v=1.0.6';
-import { tr } from './i18n.js?v=1.0.6';
+import { h, toast, confirmar, comprimirFoto, fmtDate, fmtDateTime, pad2 } from './utils.js?v=1.0.7';
+import { tr } from './i18n.js?v=1.0.7';
 import { NIVELES, RCA_UMBRALES_DEF, AREAS, EQUIPOS, DISCIPLINAS, FRECUENCIAS, MODOS_FALLA, SINTOMAS, CAUSAS_PRIMARIAS,
-  ACCIONES_INMEDIATAS, TIPOS_RAIZ, MECANISMOS, ISHIKAWA, TIPOS_ACCION, SEGUIMIENTO_SEMANAS, AYUDA, PREGUNTAS, PREGUNTAS_FASE } from './rca-data.js?v=1.0.6';
-import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.6';
-import { pdfRCA } from './pdf-rca.js?v=1.0.6';
-import { DEF_CENTROS, DEF_EQUIPOS } from './sol-data.js?v=1.0.6';
+  ACCIONES_INMEDIATAS, TIPOS_RAIZ, MECANISMOS, ISHIKAWA, TIPOS_ACCION, SEGUIMIENTO_SEMANAS, AYUDA, PREGUNTAS, PREGUNTAS_FASE } from './rca-data.js?v=1.0.7';
+import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.7';
+import { pdfRCA } from './pdf-rca.js?v=1.0.7';
+import { DEF_CENTROS, DEF_EQUIPOS } from './sol-data.js?v=1.0.7';
 
 // Sugerencias "inteligentes" a partir del modo de falla
 const MECANISMO_POR_MODO = { 'Rotura': ['Sobrecarga', 'Fatiga'], 'Fisura / fatiga': ['Fatiga'], 'Corrosión': ['Corrosión'], 'Desgaste': ['Desgaste'],

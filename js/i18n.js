@@ -4,7 +4,7 @@
 //  lo que se muestra: textos de pantalla, avisos, diálogos y PDF.
 //  Los valores guardados (estados, tipos, listas de la Excel) no cambian.
 // =====================================================================
-import { EN, EN_PATRONES } from './i18n-en.js?v=1.0.6';
+import { EN, EN_PATRONES } from './i18n-en.js?v=1.0.7';
 
 const K_IDIOMA = 'qmo_idioma', K_TEMA = 'qmo_tema';
 const leer = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };

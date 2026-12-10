@@ -1,20 +1,21 @@
 // =====================================================================
 //  Quant Maintenance - Toledo · aplicación principal
 // =====================================================================
-import { APP_NOMBRE } from './config.js?v=1.0.6';
-const APP_VERSION = '1.0.6';   // versión de la app (config.js ya no la define)
-import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.0.6';
-import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.0.6';
+import { APP_NOMBRE } from './config.js?v=1.0.7';
+const APP_VERSION = '1.0.7';   // versión de la app (config.js ya no la define)
+import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.0.7';
+import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.0.7';
 import { h, toast, confirmar, isoWeek, weeksInYear, weekKey, asigId, rangoSemana, pad2, fmtDate, fmtDateTime,
-  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.0.6';
-import { crearModuloRCA } from './rca.js?v=1.0.6';
-import { crearModuloMas } from './mas.js?v=1.0.6';
-import { iniciarTraduccion, tr } from './i18n.js?v=1.0.6';
-import { crearModuloSolicitudes } from './solicitudes.js?v=1.0.6';
-import { crearModuloPartes } from './partes.js?v=1.0.6';
-import { crearModuloChecklists } from './checklists.js?v=1.0.6';
-import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.6';
-import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.0.6';
+  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.0.7';
+import { crearModuloRCA } from './rca.js?v=1.0.7';
+import { crearModuloMas } from './mas.js?v=1.0.7';
+import { iniciarTraduccion, tr } from './i18n.js?v=1.0.7';
+import { crearModuloSolicitudes } from './solicitudes.js?v=1.0.7';
+import { crearModuloPartes } from './partes.js?v=1.0.7';
+import { crearModuloPermisos } from './permisos.js?v=1.0.7';
+import { crearModuloChecklists } from './checklists.js?v=1.0.7';
+import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.7';
+import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.0.7';
 
 const S = { db: null, user: null, sucioC: false, sucioR: false, form: null, registro: null, envio: {} };
 // Borradores (ver borrador.js): se guardan en el móvil mientras se rellena.
@@ -30,6 +31,7 @@ let RCA = null;   // módulo RCA (se crea en iniciar)
 let SOL = null;   // módulo solicitud de material
 let MAS = null;
 let PAR = null;
+let PER = null;   // permisos de trabajo TGT
 let CHK = null;   // registro diario Toledo (check lists)   // parte de turno y cierre de semana   // apartado Más (ayuda, apariencia, idioma, soporte, sincronización)
 const DIAS_CLAVE = 30;   // cada cuántos días se exige volver a escribir la contraseña
 function recordarRuta(r) { try { localStorage.setItem(RUTA_KEY, JSON.stringify({ r, ts: Date.now() })); } catch { } }
@@ -48,6 +50,7 @@ async function iniciar() {
   SOL = crearModuloSolicitudes({ S, pintar, navegar, mensajeError, enrutar, vistaCompartir });
   CHK = crearModuloChecklists({ S, navegar, esSup, mensajeError });
   PAR = crearModuloPartes({ S, pintar, navegar, esSup, enrutar, mensajeError, vistaCompartir });
+  PER = crearModuloPermisos({ S, pintar, navegar, vistaCompartir, mensajeError, esSup, PLANTA: 'Toledo' });
   MAS = crearModuloMas({ S, pintar, navegar, enrutar, esSup, SOL, PAR, APP_VERSION, vistaCuenta, vistaUsuarios, cerrarSesion });
   iniciarTraduccion();
   const demo = new URLSearchParams(location.search).has('demo');
@@ -150,6 +153,7 @@ async function enrutar() {
     if (a === 'rca') return pintarSi(await RCA.vistaRCA());
     if (a === 'material') return pintarSi(await SOL.vistaMaterial(b, c));
     if (a === 'parte') return pintarSi(await PAR.vistaTecnico(b));
+    if (a === 'permisos') return pintarSi(await PER.vista(b, c));
     if (a === 'cuenta') return navegar('#/mas/cuenta');
     if (a === 'mas') return pintarSi(await MAS.vista(b));
     if (a === 'sup' && esSup()) {
@@ -158,6 +162,7 @@ async function enrutar() {
       if (b === 'partes') return pintarSi(await PAR.vistaSupPartes(c));
       if (b === 'parte') return pintarSi(await PAR.editor(c, 'sup'));
       if (b === 'cierre') return pintarSi(await PAR.vistaCierre(c));
+      if (b === 'permisos') return pintarSi(h('div', { class: 'migas' }, h('a', { class: 'btn btn-sec btn-peq', href: '#/sup' }, '◀ Supervisor')), await PER.vistaSup(c));
       const tabs = tabsSup(b);
       if (b === 'stats') return pintarSi(tabs, await vistaStats(c));
       if (b === 'acciones') return pintarSi(tabs, await vistaAcciones());
@@ -179,7 +184,8 @@ function tile(href, ic, tit, txt, b, color) {
 }
 // Portada del supervisor (mismo formato que Inicio)
 async function vistaSupInicio() {
-  const bSol = h('span', { class: 'badge hidden' });
+  const bSol = h('span', { class: 'badge hidden' }), bPer = h('span', { class: 'badge hidden' });
+  S.db.permisosAnio(new Date().getFullYear()).then(l => { const n = l.filter(p => p.estado === 'abierto').length; if (n) { bPer.textContent = n; bPer.classList.remove('hidden'); } }).catch(() => {});
   S.db.solicitudesPorEstado(['pendiente']).then(l => { if (l.length) { bSol.textContent = l.length; bSol.classList.remove('hidden'); } }).catch(() => {});
   return h('div', {},
     h('div', { class: 'migas' }, h('a', { class: 'btn btn-sec btn-peq', href: '#/inicio' }, '◀ Inicio')),
@@ -192,13 +198,14 @@ async function vistaSupInicio() {
       tile('#/sup/solicitudes', '📦', 'Solicitudes de los técnicos', 'Validar, filtrar y consultar las solicitudes de material', bSol, '#FFDC41'),
       tile('#/sup/rca', '🔍', 'RCA', 'Umbrales, registro y Pareto de paros', null, '#F53F5B'),
       tile('#/sup/partes', '🗒', 'Planificar Partes', 'Planificar el día de cada técnico y ver lo registrado', null, '#2494A2'),
-      tile('#/sup/cierre', '🏁', 'Cierre de semana', 'Plan publicado frente a partes y estado en Máximo', null, '#00C46B')));
+      tile('#/sup/cierre', '🏁', 'Cierre de semana', 'Plan publicado frente a partes y estado en Máximo', null, '#00C46B'),
+      tile('#/sup/permisos', '🦺', 'Permisos de trabajo', 'Permisos abiertos y cerrados de los técnicos', bPer, '#C00000')));
 }
 
 function vistaInicioApp() {
   const { year, week } = hoy();
   const badge = () => h('span', { class: 'badge hidden' });
-  const b5s = badge(), bMat = badge(), bSup = badge(), bPar = badge();
+  const b5s = badge(), bMat = badge(), bSup = badge(), bPar = badge(), bPer = badge();
   const vista = h('div', {},
     h('h1', {}, `Hola, ${S.user.nombre.split(' ')[0]}`),
     h('p', { class: 'sub' }, `${APP_NOMBRE} · semana W${pad2(week)}/${year}`),
@@ -209,6 +216,7 @@ function vistaInicioApp() {
       tile('#/rca', '🔍', 'RCA', 'Análisis de causa raíz de paros', null, '#2494A2'),
       tile('#/material', '📦', 'Material', 'Solicitud de material con fotos', bMat, '#FFDC41'),
       tile('#/parte', '🗒', 'Parte de turno', 'Trabajos del turno, horas y PDF para firmar', bPar, '#ADAFAF'),
+      tile('#/permisos', '🦺', 'Permisos de Trabajo', 'Caliente, LOTO, altura y espacios confinados', bPer, '#C00000'),
       esSup() ? tile('#/sup', '📅', 'Supervisor', 'Planificar partes, cierre de semana, solicitudes…', bSup, '#4D4F53') : null),
     MAS.avisoRecorrido());
   const poner = (el, n, txt) => { if (n > 0) { el.textContent = txt ?? String(n); el.classList.remove('hidden'); } };
@@ -220,6 +228,7 @@ function vistaInicioApp() {
   S.db.solicitudesUsuario(S.user.usuario).then(l => poner(bMat, l.filter(x => SOL.rechazadaReciente(x)).length, '!')).catch(() => {});
   if (esSup()) S.db.solicitudesPorEstado(['pendiente']).then(l => poner(bSup, l.length)).catch(() => {});
   PAR.pendientesHoy().then(n => poner(bPar, n)).catch(() => {});
+  PER.abiertosUsuario().then(n => poner(bPer, n)).catch(() => {});
   return vista;
 }
 
