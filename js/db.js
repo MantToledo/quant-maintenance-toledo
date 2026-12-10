@@ -6,9 +6,9 @@
 //  plan de acciones y datos de envío. Las respuestas de los checklists,
 //  las fotos y el registro diario NO se guardan (solo van en el PDF).
 // =====================================================================
-import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.0.5';
-import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.0.5';
-import { GRUPOS_ROTACION } from './data.js?v=1.0.5';
+import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.0.6';
+import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.0.6';
+import { GRUPOS_ROTACION } from './data.js?v=1.0.6';
 
 const emailDe = u => `${u.trim().toLowerCase()}@${DOMINIO_USUARIOS}`;
 export const usuarioValido = u => /^[a-z0-9._-]{3,30}$/.test(u);
@@ -105,6 +105,9 @@ export async function crearFirebaseDB() {
     },
 
     async registrarRCA(r) { await fb.addDoc(col('rca'), r); },
+    async listarAprendido() { return lista(col('rcaAprendido')); },
+    async aprender(id, d) { await fb.setDoc(ref('rcaAprendido', id), d); },
+    async borrarAprendido(id) { await fb.deleteDoc(ref('rcaAprendido', id)); },
     // ---- Solicitudes de material
     async leerListasSol() { const d = await fb.getDoc(ref('config', 'listasSolicitud')); return d.exists() ? d.data() : {}; },
     async crearSolicitud(sol, fotos) {
@@ -196,6 +199,7 @@ export function crearDemoDB() {
         pImp: 0.62, pAsp: -10, visual: 'OK', responsable: '217 (J.C)', obs: n === 2 ? 'Manómetro marca 0,1 bar por avería' : '', usuario: 'jlumbreras', tecnico: 'Javier Lumbreras', creado: new Date().toISOString() });
     }
   }
+  const aprendido = new Map([['modo_cavitacion', { tipo: 'modo', texto: 'Cavitación', usuario: 'jlumbreras', nombre: 'Demo', creado: '2026-01-01T00:00:00Z' }]]);
   const rcas = [
     { rid: 'RCA-20261103-0815', nivel: 2, fecha: '2026-11-03', horas: 3.5, area: 'Envasadora', equipo: 'Envasadora', componente: 'Cinta de salida', modo: 'Desalineación', tecnico: 'David Ranea', usuario: 'dranea' },
     { rid: 'RCA+-20261117-2240', nivel: 3, fecha: '2026-11-17', horas: 9.25, area: 'Sala compresores', equipo: 'Compresor GA 55VSD+FF', componente: 'Rodamiento motor', modo: 'Sobrecalentamiento', tecnico: 'Rafael Nieto', usuario: 'rnieto' },
@@ -297,6 +301,9 @@ export function crearDemoDB() {
     async completarAsignacion(id, d) { Object.assign(asig.get(id), copia(d)); },
     async guardarLote(l) { l.forEach(a => this.guardarAsignacion(a)); },
     async registrarRCA(r) { rcas.push(copia(r)); },
+    async listarAprendido() { return delay([...aprendido.entries()].map(([id, a]) => ({ id, ...copia(a) }))); },
+    async aprender(id, d) { aprendido.set(id, copia(d)); },
+    async borrarAprendido(id) { aprendido.delete(id); },
     async leerListasSol() { return {}; },
     async crearSolicitud(sol, fotos) { const id = 's' + Date.now(); sols.set(id, copia(sol)); fotosSol.set(id, copia(fotos)); return id; },
     async actualizarSolicitud(id, d) { Object.assign(sols.get(id), copia(d)); },

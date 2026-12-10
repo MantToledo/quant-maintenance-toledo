@@ -98,7 +98,9 @@ service cloud.firestore {
     // ---- Partes de turno (se conservan 90 días; el oficial es el PDF firmado) ----
     // id "AAAA-MM-DD_usuario_turno". El supervisor planifica; el técnico rellena el suyo.
     match /partes/{id} {
-      allow read: if supervisor() || (active() && resource.data.usuario == me().usuario);
+      // get: el técnico comprueba si su parte ya existe antes de crearlo (resource == null si no existe)
+      allow get: if supervisor() || (active() && (resource == null || resource.data.usuario == me().usuario));
+      allow list: if supervisor() || (active() && resource.data.usuario == me().usuario);
       allow create: if supervisor() || (active() && request.resource.data.usuario == me().usuario);
       allow update: if supervisor()
         || (active() && resource.data.usuario == me().usuario && request.resource.data.usuario == resource.data.usuario);
@@ -116,6 +118,16 @@ service cloud.firestore {
     match /rca/{id} {
       allow read: if supervisor();
       allow create: if active() && request.resource.data.usuario == me().usuario;
+      allow update, delete: if supervisor();
+    }
+
+    // ---- RCA: modos de falla y síntomas aprendidos (nuevos textos de los técnicos) ----
+    match /rcaAprendido/{id} {
+      allow read: if active();
+      allow create: if active() && request.resource.data.usuario == me().usuario
+        && request.resource.data.tipo in ['modo', 'sintoma']
+        && request.resource.data.texto is string
+        && request.resource.data.texto.size() > 0 && request.resource.data.texto.size() <= 80;
       allow update, delete: if supervisor();
     }
 

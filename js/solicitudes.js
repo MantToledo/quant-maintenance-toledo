@@ -6,12 +6,12 @@
 //  Las validaciones replican modFormulario.GuardarSolicitud de la Excel
 //  para que la importación no rechace ninguna solicitud validada.
 // =====================================================================
-import { h, toast, confirmar, comprimirFoto, fmtDate, fmtDateTime, pad2 } from './utils.js?v=1.0.5';
+import { h, toast, confirmar, comprimirFoto, fmtDate, fmtDateTime, pad2 } from './utils.js?v=1.0.6';
 import { DEF_PRIORIDADES, DEF_TIPOSSOL, DEF_TIPOSCOMPRA, DEF_UNIDADES, DEF_CENTROS, DEF_EQUIPOS, DEF_PROVEEDORES,
-  OT_FIJA, COMPRA_FIJA, esOTReal, MAX_FOTOS_LINEA, DIAS_CONSERVAR_FOTOS } from './sol-data.js?v=1.0.5';
-import { tr } from './i18n.js?v=1.0.5';
-import { pdfSolicitud } from './pdf.js?v=1.0.5';
-import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.5';
+  OT_FIJA, COMPRA_FIJA, esOTReal, MAX_FOTOS_LINEA, DIAS_CONSERVAR_FOTOS } from './sol-data.js?v=1.0.6';
+import { tr } from './i18n.js?v=1.0.6';
+import { pdfSolicitud } from './pdf.js?v=1.0.6';
+import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.6';
 
 function verFoto(src) {
   const ov = h('div', { class: 'visor', onclick: () => ov.remove() }, h('img', { src }), h('div', { class: 'muted' }, 'Toque para cerrar'));

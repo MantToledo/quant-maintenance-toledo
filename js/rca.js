@@ -1,16 +1,17 @@
 // =====================================================================
-//  Módulo RCA (Análisis de Causa Raíz) · Nivel 2 (RCA) y Nivel 3 (RCA+)
+//  Módulo RCA (Análisis de Causa Raíz) · Nivel 1 (OT básica), Nivel 2 (RCA) y Nivel 3 (RCA+)
 //  Formularios guiados. Igual que el registro diario: el contenido solo
 //  existe en el móvil (memoria + borrador local) y en el PDF exportado.
 //  En Firebase solo se guarda un registro mínimo (fecha, nivel, horas,
 //  área, equipo, componente, modo de falla, técnico) para estadísticas.
 // =====================================================================
-import { h, toast, confirmar, comprimirFoto, fmtDate, fmtDateTime, pad2 } from './utils.js?v=1.0.5';
-import { tr } from './i18n.js?v=1.0.5';
+import { h, toast, confirmar, comprimirFoto, fmtDate, fmtDateTime, pad2 } from './utils.js?v=1.0.6';
+import { tr } from './i18n.js?v=1.0.6';
 import { NIVELES, RCA_UMBRALES_DEF, AREAS, EQUIPOS, DISCIPLINAS, FRECUENCIAS, MODOS_FALLA, SINTOMAS, CAUSAS_PRIMARIAS,
-  ACCIONES_INMEDIATAS, TIPOS_RAIZ, MECANISMOS, ISHIKAWA, TIPOS_ACCION, SEGUIMIENTO_SEMANAS, AYUDA, PREGUNTAS, PREGUNTAS_FASE } from './rca-data.js?v=1.0.5';
-import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.5';
-import { pdfRCA } from './pdf-rca.js?v=1.0.5';
+  ACCIONES_INMEDIATAS, TIPOS_RAIZ, MECANISMOS, ISHIKAWA, TIPOS_ACCION, SEGUIMIENTO_SEMANAS, AYUDA, PREGUNTAS, PREGUNTAS_FASE } from './rca-data.js?v=1.0.6';
+import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.6';
+import { pdfRCA } from './pdf-rca.js?v=1.0.6';
+import { DEF_CENTROS, DEF_EQUIPOS } from './sol-data.js?v=1.0.6';
 
 // Sugerencias "inteligentes" a partir del modo de falla
 const MECANISMO_POR_MODO = { 'Rotura': ['Sobrecarga', 'Fatiga'], 'Fisura / fatiga': ['Fatiga'], 'Corrosión': ['Corrosión'], 'Desgaste': ['Desgaste'],
@@ -31,6 +32,10 @@ const ACCION_POR_RAIZ = {
   'Organizacional': ['Actualizar procedimiento de operación', 'Actualizar mantenimiento preventivo (GMAO)', 'Revisar nivel de inventario', 'Control de calidad de recepción'],
 };
 
+// Normaliza un texto para comparar (sin acentos, minúsculas) y como id de Firestore
+const slug = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+const unicos = l => { const v = new Set(); return l.filter(x => x && String(x).trim() && !v.has(slug(x)) && v.add(slug(x))); };
+
 const rc = (el, ...c) => el.replaceChildren(...c.flat(Infinity).filter(x => x !== null && x !== undefined && x !== false && x !== ''));
 
 export function crearModuloRCA(ctx) {
@@ -38,6 +43,28 @@ export function crearModuloRCA(ctx) {
   const clave = () => `rca:${S.user.usuario}`;
   let R = null;                       // formulario en curso
   let cont = null;                    // nodo contenedor del paso
+  let APR = [];                       // modos de falla y síntomas aprendidos (colección rcaAprendido)
+  const aprendidos = tipo => APR.filter(a => a.tipo === tipo).map(a => a.texto);
+  const modosLista = () => unicos([...MODOS_FALLA, ...aprendidos('modo')]);
+  const sintomasLista = () => unicos([...SINTOMAS, ...aprendidos('sintoma'), ...(R?.sintomas || [])]);
+  async function cargarAprendido() { try { APR = await S.db.listarAprendido(); } catch { APR = []; } }
+  async function cargarListas() {
+    if (S._listasRCA) return;
+    let r = {}; try { r = await S.db.leerListasSol(); } catch { }
+    S._listasRCA = { centros: r.centros?.length ? r.centros : DEF_CENTROS, equipos: unicos([...EQUIPOS, ...(r.equipos?.length ? r.equipos : DEF_EQUIPOS)]) };
+  }
+  // Aprendizaje: un modo de falla o síntoma que no está en la lista se guarda para todos
+  async function aprenderNuevos() {
+    const nuevos = [];
+    if (R.modo?.trim() && !MODOS_FALLA.concat(aprendidos('modo')).some(x => slug(x) === slug(R.modo))) nuevos.push(['modo', R.modo.trim()]);
+    const baseS = SINTOMAS.concat(aprendidos('sintoma')).map(slug);
+    (R.sintomas || []).forEach(x => { if (x.trim() && !baseS.includes(slug(x))) nuevos.push(['sintoma', x.trim()]); });
+    for (const [tipo, texto] of nuevos) {
+      const d = { tipo, texto: texto.slice(0, 80), usuario: S.user.usuario, nombre: S.user.nombre, creado: new Date().toISOString() };
+      try { await S.db.aprender(`${tipo}_${slug(texto)}`, d); APR.push({ id: `${tipo}_${slug(texto)}`, ...d }); } catch (e) { console.warn('aprender', e); }
+    }
+    return nuevos.length;
+  }
 
   const sucio = () => { S.sucioRCA = true; guardarDiferido(clave(), () => R); };
   function limpiar() { if (S.user) { cancelarDiferido(clave()); borrarBorrador(clave()); } R = null; S.sucioRCA = false; }
@@ -57,7 +84,7 @@ export function crearModuloRCA(ctx) {
     return {
       v: 1, paso: 0, nivel: null, inicio: '', fin: '', area: '', equipo: '', tag: '', ot: '', supervisorTurno: '',
       disciplinas: [], frecuencia: '', frecuenciaPlanta: '', historico: '', tipoEquipo: '',
-      componente: '', modo: '', sintomas: [], sintomaTxt: '',
+      centro: '', componente: '', modo: '', sintomas: [], sintomaTxt: '',
       porques: ['', '', '', '', ''], tipoRaiz: [], mecanismo: '', causaPrimaria: '', causaRaiz: '',
       accionEjecutada: [], accionEjecutadaTxt: '', acciones: [{ causa: 1, tipo: '', desc: '', resp: '', fecha: '', estrategia: 'Eliminar' }],
       comentarios: '', conclusion: '', conclusionEditada: false,
@@ -100,6 +127,23 @@ export function crearModuloRCA(ctx) {
       } }, op);
     }));
     pintarChips();
+    return caja;
+  }
+  // Síntomas: chips (lista base + aprendidos) y campo para añadir uno nuevo
+  function chipsSintomas() {
+    const caja = h('div', {});
+    const inp = h('input', { type: 'text', maxlength: 80, placeholder: 'Otro síntoma (nuevo)…' });
+    const anadir = () => {
+      const v = inp.value.trim(); if (!v) return;
+      const ex = sintomasLista().find(x => slug(x) === slug(v));
+      if (!R.sintomas.some(x => slug(x) === slug(v))) R.sintomas.push(ex || v);
+      inp.value = ''; sucio(); pintarS();
+    };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); anadir(); } });
+    const pintarS = () => rc(caja, chips(R, 'sintomas', sintomasLista()),
+      h('div', { class: 'fila' }, h('div', { class: 'grow' }, inp), h('button', { type: 'button', class: 'btn-sec btn-peq', onclick: anadir }, '+ Añadir')),
+      h('div', { class: 'hint' }, 'Los síntomas nuevos se añaden a la lista de todos al exportar el PDF.'));
+    pintarS();
     return caja;
   }
   function fotos(seccion, titulo = 'Fotos') {
@@ -190,6 +234,14 @@ export function crearModuloRCA(ctx) {
   function faltanObligatorios() {
     const f = [];
     if (!R.inicio || !R.fin || horasParo() === null) f.push('Inicio y fin del paro (fin posterior al inicio)');
+    if (R.nivel === 1) {
+      if (!(R.centro || '').trim()) f.push('Centro de coste');
+      if (!R.equipo.trim()) f.push('Máquina / equipo');
+      if (!R.sintomas.length && !R.sintomaTxt.trim()) f.push('Síntomas');
+      R.porques.forEach((p, i) => { if (!p.trim()) f.push(`${i + 1}º ¿por qué?`); });
+      if (!R.accionEjecutada.length && !R.accionEjecutadaTxt.trim()) f.push('Acciones ejecutadas');
+      return f;
+    }
     if (!R.equipo.trim()) f.push('Equipo');
     if (!R.componente.trim()) f.push('Componente / subconjunto');
     if (!R.modo.trim()) f.push('Modo de falla');
@@ -205,11 +257,63 @@ export function crearModuloRCA(ctx) {
 
   // ------------------------------------------------------- pasos
   const PASOS = {
+    1: [['Formulario OT', pasoOT]],
     2: [['Paro y datos', pasoDatos], ['Problema', pasoProblema], ['5 porqués', pasoPorques], ['Acciones', pasoAcciones], ['Conclusión', pasoConclusion]],
     3: [['Planificar · Proyecto', pasoDatos], ['Planificar · Problema y función', pasoProblema], ['Planificar · Evidencias (5P)', pasoEvidencias],
       ['Hacer · Ishikawa 6M', pasoIshikawa], ['Hacer · 5 porqués y verificación', pasoVerificar], ['Hacer · Causas raíz y acciones', pasoRaices],
       ['Revisar · Actuar', pasoRevisar], ['Conclusión', pasoConclusion]],
   };
+
+  // Nivel 1: formulario básico de OT de avería (una sola pantalla)
+  function pasoOT() {
+    R.centro ??= '';
+    const L = S._listasRCA || { centros: DEF_CENTROS, equipos: EQUIPOS };
+    const faltaBox = h('div', {});
+    const btn = h('button', { class: 'btn-verde btn-bloque', onclick: () => exportar(btn) }, '📄 Generar PDF y enviar al supervisor');
+    const chkFaltan = () => { const f = faltanObligatorios(); btn.disabled = f.length > 0; rc(faltaBox, f.length ? aviso(`Para generar el PDF falta: ${f.join(' · ')}`, 'error') : null); };
+    const cajaP = h('div', {});
+    const pintarP = () => rc(cajaP, R.porques.map((p, i) => h('div', { class: 'porque' },
+      h('div', { class: 'porque-n' }, `${i + 1}`),
+      h('div', { class: 'grow' },
+        h('label', {}, i === 0 ? '¿Por qué ocurrió la avería? *' : `¿Por qué “${R.porques[i - 1] || '…'}”? *`),
+        h('textarea', { rows: 2, value: p, onchange: () => pintarP(), oninput: e => { R.porques[i] = e.target.value; sucio(); chkFaltan(); } }),
+        avisosPorque(p, i)))));
+    pintarP();
+    const hh = horasParo();
+    const vista = [
+      bloque('Paro',
+        h('div', { class: 'grid2' },
+          campo('Inicio del paro', R, 'inicio', { tipo: 'datetime-local', req: true, onchange: () => { rHoras.textContent = fmtH(horasParo()); chkNivel(); chkFaltan(); } }),
+          campo('Fin del paro', R, 'fin', { tipo: 'datetime-local', req: true, onchange: () => { rHoras.textContent = fmtH(horasParo()); chkNivel(); chkFaltan(); } })),
+        h('div', { class: 'muted' }, 'Tiempo de paro: ', (rHoras = h('b', {}, fmtH(hh)))),
+        (cajaNivel = h('div', {})),
+        h('div', { class: 'grid2' }, selector('Centro de coste', R, 'centro', L.centros, { req: true, onchange: chkFaltan }),
+          campo('Máquina / equipo', R, 'equipo', { list: 'dl-equipos-ot', req: true, onchange: chkFaltan })),
+        h('datalist', { id: 'dl-equipos-ot' }, L.equipos.map(e => h('option', { value: e }))),
+        h('div', { class: 'grid2' }, selector('Área', R, 'area', AREAS), campo('OT nº (si existe)', R, 'ot')),
+        h('div', { class: 'grid2' }, campo('Componente', R, 'componente', { ph: 'ej. rodamiento motor' }), campo('TAG / nº de serie', R, 'tag')),
+        h('div', { class: 'muted' }, `Realizado por: ${S.user.nombre}`),
+        campo('Supervisor de turno', R, 'supervisorTurno', { list: 'dl-sup' })),
+      bloque('Síntomas *', h('div', { class: 'cambio-chk' }, chipsSintomas()),
+        campo('Detalle del síntoma', R, 'sintomaTxt', { rows: 2, ph: 'ej. ruido metálico al arrancar, alarma de térmico…', onchange: chkFaltan })),
+      bloque('Modo de falla (opcional)',
+        chips(R, 'modo', modosLista(), { multi: false }),
+        campo('', R, 'modo', { ph: 'u otro modo de falla (nuevo)…' })),
+      bloque('5 porqués (obligatorios)', h('p', { class: 'muted' }, 'Cada pregunta se construye con la respuesta anterior. Pulse fuera del cuadro para actualizar la siguiente pregunta.'), cajaP,
+        campo('Causa raíz', R, 'causaRaiz', { rows: 2, ph: 'Si se deja vacío, se usa el 5º porqué' })),
+      bloque('Acciones ejecutadas *',
+        chips(R, 'accionEjecutada', ACCIONES_INMEDIATAS, { onchange: chkFaltan }),
+        campo('Descripción de lo realizado', R, 'accionEjecutadaTxt', { rows: 3, ph: 'Qué se hizo, repuestos usados, pruebas…', onchange: chkFaltan }),
+        campo('Observaciones', R, 'comentarios', { rows: 2 })),
+      bloque('Fotos', fotos('evidencia', 'Fotos de la avería'), fotos('reparacion', 'Reparación / pieza sustituida')),
+      faltaBox, btn,
+      h('p', { class: 'muted', style: { textAlign: 'center' } }, 'Se genera el PDF, se registra la OT en las estadísticas del supervisor y, al pulsar Finalizar, se borra el contenido del móvil.'),
+    ];
+    chkFaltan();
+    // los chips de síntomas no avisan: se revisa al tocar la sección
+    vista[1].addEventListener('click', () => setTimeout(chkFaltan, 0));
+    return vista;
+  }
 
   function pasoDatos() {
     const hh = horasParo();
@@ -259,11 +363,11 @@ export function crearModuloRCA(ctx) {
       bloque('Un objeto + un defecto',
         campo('Componente / subconjunto (el objeto)', R, 'componente', { req: true, ph: 'ej. rodamiento lado acople del reductor', onchange: upd }),
         h('label', {}, 'Modo de falla (el defecto) *'),
-        chips(R, 'modo', MODOS_FALLA, { multi: false, onchange: () => { upd(); } }),
-        campo('', R, 'modo', { ph: 'u otro modo de falla…', onchange: upd }),
+        chips(R, 'modo', modosLista(), { multi: false, onchange: () => { upd(); } }),
+        campo('', R, 'modo', { ph: 'u otro modo de falla (nuevo)…', onchange: upd }),
         prev),
       bloque('Síntomas (¿qué se vio, oyó, olió, sintió?)',
-        chips(R, 'sintomas', SINTOMAS),
+        chipsSintomas(),
         campo('Detalle del síntoma', R, 'sintomaTxt', { rows: 2, ph: 'ej. vibración creciente desde el lunes, olor a quemado al parar…' })),
       R.nivel === 3 ? bloque('Descripción funcional',
         h('p', { class: 'muted' }, 'Objetivo: que todo el equipo del RCA entienda la máquina al mismo nivel.'),
@@ -526,16 +630,29 @@ export function crearModuloRCA(ctx) {
     btn.disabled = true; btn.textContent = 'Generando PDF…';
     let archivo;
     const hh = horasParo();
-    const id = `${R.nivel === 3 ? 'RCA+' : 'RCA'}-${R.inicio.slice(0, 10).replace(/-/g, '')}-${R.inicio.slice(11, 16).replace(':', '')}`;
+    const ot = R.nivel === 1;
+    const id = `${ot ? 'OT' : R.nivel === 3 ? 'RCA+' : 'RCA'}-${R.inicio.slice(0, 10).replace(/-/g, '')}-${R.inicio.slice(11, 16).replace(':', '')}`;
     try {
-      archivo = await pdfRCA({ R, id, horas: hh, tecnico: S.user.nombre, raices: raicesFinal(), acciones: accionesValidas(), calidad: calidad(), enunciado: enunciado(), umbrales: umbrales() });
-    } catch (e) { console.error(e); toast('Error al generar el PDF: ' + e.message, 'error', 6000); btn.disabled = false; btn.textContent = '📄 Exportar PDF y enviar'; return; }
+      archivo = await pdfRCA({ R, id, horas: hh, tecnico: S.user.nombre, raices: ot ? [] : raicesFinal(), acciones: ot ? [] : accionesValidas(), calidad: ot ? null : calidad(), enunciado: enunciado(), umbrales: umbrales() });
+    } catch (e) { console.error(e); toast('Error al generar el PDF: ' + e.message, 'error', 6000); btn.disabled = false; btn.textContent = ot ? '📄 Generar PDF y enviar al supervisor' : '📄 Exportar PDF y enviar'; return; }
+    const nAp = await aprenderNuevos();
+    if (nAp) toast(`${nAp} término(s) nuevo(s) añadido(s) a las listas`);
     try {
-      await S.db.registrarRCA({ rid: id, nivel: R.nivel, voluntario: !!R.voluntario, fecha: R.inicio.slice(0, 10), horas: hh, area: R.area, equipo: R.equipo,
+      await S.db.registrarRCA({ rid: id, nivel: R.nivel, voluntario: !!R.voluntario, fecha: R.inicio.slice(0, 10), horas: hh, area: R.area, equipo: R.equipo, centro: R.centro || '',
         componente: R.componente, modo: R.modo, tecnico: S.user.nombre, usuario: S.user.usuario, creado: new Date().toISOString() });
     } catch (e) { toast('PDF generado, pero no se pudo registrar en estadísticas: ' + mensajeError(e), 'error', 6000); }
     cancelarDiferido(clave()); S.sucioRCA = false;
     const sup = R.nivel === 3 ? 'RCA+' : 'RCA';
+    if (ot) {
+      const ult = R.causaRaiz.trim() || [...R.porques].reverse().find(p => p.trim()) || '';
+      const lst = (a, x) => [...(a || []), x].filter(v => v && String(v).trim()).join(', ');
+      return pintar(vistaCompartir(archivo, {
+        asunto: `OT avería ${R.equipo} – ${fmtDate(R.inicio)} – ${S.user.nombre}`,
+        texto: `${id} · ${R.equipo} (${R.centro}). Paro de ${fmtH(hh)}. Síntomas: ${lst(R.sintomas, R.sintomaTxt)}. Causa: ${ult}. Acciones: ${lst(R.accionEjecutada, R.accionEjecutadaTxt)}. Realizado por ${S.user.nombre}.`,
+        alFinalizar: () => { limpiar(); navegar('#/rca'); },
+        textoFin: 'Finalizar (se borra el contenido de la OT)',
+      }));
+    }
     pintar(vistaCompartir(archivo, {
       asunto: `${sup} ${R.equipo} – ${fmtDate(R.inicio)} – ${S.user.nombre}`,
       texto: `${sup} ${id}: ${enunciado()}. Paro de ${fmtH(hh)}. Causa raíz: ${raicesFinal().map(r => r.texto).join('; ')}. Realizado por ${S.user.nombre}.`,
@@ -553,15 +670,15 @@ export function crearModuloRCA(ctx) {
     cajaNivel = null;
     const y = window.scrollY;
     rc(cont, 
-      h('div', { class: 'stepper' }, pasos.map(([t], i) => h('button', { type: 'button', class: 'paso' + (i === R.paso ? ' act' : i < R.paso ? ' hecho' : ''), title: t,
+      pasos.length < 2 ? null : h('div', { class: 'stepper' }, pasos.map(([t], i) => h('button', { type: 'button', class: 'paso' + (i === R.paso ? ' act' : i < R.paso ? ' hecho' : ''), title: t,
         onclick: () => { R.paso = i; sucio(); render(); window.scrollTo(0, 0); } }, String(i + 1)))),
-      h('h2', {}, `${R.paso + 1}. ${titulo}`),
+      pasos.length < 2 ? null : h('h2', {}, `${R.paso + 1}. ${titulo}`),
       ...[fn()].flat(Infinity).filter(Boolean),
       h('datalist', { id: 'dl-equipos' }, EQUIPOS.map(e => h('option', { value: e }))),
       h('datalist', { id: 'dl-sup' }, (S._usuarios || []).filter(u => u.rol === 'supervisor').map(u => h('option', { value: u.nombre }))),
       h('datalist', { id: 'dl-usuarios' }, (S._usuarios || []).map(u => h('option', { value: u.nombre }))),
       (chkNivel(), null),
-      h('div', { class: 'nav-pasos' },
+      pasos.length < 2 ? null : h('div', { class: 'nav-pasos' },
         h('button', { type: 'button', class: 'btn-sec', disabled: R.paso === 0, onclick: () => { R.paso--; sucio(); render(); window.scrollTo(0, 0); } }, '◀ Anterior'),
         R.paso < pasos.length - 1 ? h('button', { type: 'button', onclick: () => { R.paso++; sucio(); render(); window.scrollTo(0, 0); } }, 'Siguiente ▶') : h('span'),
       ));
@@ -572,13 +689,14 @@ export function crearModuloRCA(ctx) {
     if (!R) await recuperar();
     if (!S._usuarios) { try { S._usuarios = (await S.db.listarUsuarios()).filter(u => u.activo !== false); } catch { S._usuarios = []; } }
     if (R && R.nivel) {
+      await Promise.all([cargarAprendido(), cargarListas()]);
       const N = NIVELES[R.nivel];
       cont = h('div', {});
       const vista = h('div', {},
         h('div', { class: 'card cab-rca', style: { borderLeftColor: N.color } },
-          h('div', { class: 'fila' }, h('div', { class: 'grow' }, h('h1', {}, N.corto === 'RCA+' ? 'RCA+ · Análisis de causa raíz plus' : 'RCA · Análisis de causa raíz'),
+          h('div', { class: 'fila' }, h('div', { class: 'grow' }, h('h1', {}, N.corto === 'RCA+' ? 'RCA+ · Análisis de causa raíz plus' : N.corto === 'OT' ? 'OT · Formulario básico de avería' : 'RCA · Análisis de causa raíz'),
             h('div', { class: 'muted' }, `${N.nombre} · paro ${fmtH(horasParo())}${R.voluntario ? ' · voluntario' : ''}${R.equipo ? ' · ' + R.equipo : ''}`)),
-            h('button', { class: 'btn-sec btn-peq', onclick: () => { if (!confirmar('¿Descartar este RCA? Se borrará todo su contenido.')) return; limpiar(); navegar('#/rca'); } }, 'Descartar'))),
+            h('button', { class: 'btn-sec btn-peq', onclick: () => { if (!confirmar(R.nivel === 1 ? '¿Descartar esta OT? Se borrará todo su contenido.' : '¿Descartar este RCA? Se borrará todo su contenido.')) return; limpiar(); navegar('#/rca'); } }, 'Descartar'))),
         cont);
       render();
       return vista;
@@ -598,7 +716,7 @@ export function crearModuloRCA(ctx) {
       const tarjeta = n => {
         const N = NIVELES[n];
         const bloqueado = n < nv;
-        return h('button', { type: 'button', class: 'nivel' + (n === elegido ? ' sel' : ''), disabled: bloqueado || n === 1, style: { borderColor: N.color },
+        return h('button', { type: 'button', class: 'nivel' + (n === elegido ? ' sel' : ''), disabled: bloqueado, style: { borderColor: N.color },
           onclick: () => { tmp.nivelElegido = n; calc(); } },
           h('b', {}, N.nombre), h('div', { class: 'muted' }, N.txt),
           n === nv ? h('span', { class: 'etq info' }, 'Corresponde por tiempo de paro') : null,
@@ -610,9 +728,9 @@ export function crearModuloRCA(ctx) {
         tarjeta(1), tarjeta(2), tarjeta(3),
         nv === 1 && tmp.nivelElegido !== 2 && tmp.nivelElegido !== 3 ? h('div', { class: 'acciones-fila' },
           h('button', { class: 'btn-sec', onclick: () => { tmp.nivelElegido = 2; calc(); } }, 'Hacer RCA voluntario')) : null,
-        elegido >= 2 ? h('button', { class: 'btn-verde btn-bloque', onclick: () => {
+        h('button', { class: 'btn-verde btn-bloque', onclick: () => {
           R = nuevo(); R.inicio = tmp.inicio; R.fin = tmp.fin; R.nivel = elegido; R.voluntario = elegido > nv; sucio(); navegar('#/rca');
-        } }, `Comenzar ${NIVELES[elegido].corto}`) : null);
+        } }, elegido === 1 ? 'Comenzar formulario OT' : `Comenzar ${NIVELES[elegido].corto}`));
     };
     const inp = k => h('input', { type: 'datetime-local', value: tmp[k], oninput: e => { tmp[k] = e.target.value; tmp.nivelElegido = null; calc(); } });
     calc();
@@ -629,6 +747,7 @@ export function crearModuloRCA(ctx) {
   async function vistaSupRCA(param) {
     const year = Number(param) || new Date().getFullYear();
     const lista = (await S.db.listarRCA(year)).sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+    await cargarAprendido();
     const u = umbrales();
     const f = { n2: h('input', { type: 'number', step: '0.5', min: '0', value: u.n2 }), n3: h('input', { type: 'number', step: '0.5', min: '0', value: u.n3 }),
       coste: h('input', { type: 'number', step: '1', min: '0', value: S.envio.rcaCosteH || '' }) };
@@ -657,6 +776,7 @@ export function crearModuloRCA(ctx) {
           try { await S.db.guardarConfig(d); Object.assign(S.envio, d); toast('Parámetros guardados'); } catch (x) { err.textContent = mensajeError(x); }
         } }, 'Guardar parámetros'), err),
       h('div', { class: 'kpis' },
+        h('div', { class: 'kpi' }, h('div', { class: 'v' }, porNivel(1).length), h('div', { class: 'l' }, `OT nivel 1 · ${fmtH(horasTot(porNivel(1)))}`)),
         h('div', { class: 'kpi' }, h('div', { class: 'v' }, porNivel(2).length), h('div', { class: 'l' }, `RCA · ${fmtH(horasTot(porNivel(2)))}`)),
         h('div', { class: 'kpi' }, h('div', { class: 'v' }, porNivel(3).length), h('div', { class: 'l' }, `RCA+ · ${fmtH(horasTot(porNivel(3)))}`)),
         h('div', { class: 'kpi' }, h('div', { class: 'v' }, lista.filter(r => r.voluntario).length), h('div', { class: 'l' }, 'Voluntarios (bajo umbral)'))),
@@ -668,8 +788,23 @@ export function crearModuloRCA(ctx) {
       lista.length ? h('div', { class: 'scroll-x' }, h('table', { class: 't' },
         h('thead', {}, h('tr', {}, ['Fecha', 'ID', 'Nivel', 'Horas', 'Equipo', 'Componente / modo', 'Técnico'].map(t => h('th', {}, t)))),
         h('tbody', {}, lista.map(r => h('tr', {}, h('td', {}, fmtDate(r.fecha)), h('td', {}, r.rid || ''), h('td', {}, NIVELES[r.nivel]?.corto || r.nivel, r.voluntario ? ' (vol.)' : ''),
-          h('td', {}, fmtH(r.horas)), h('td', {}, r.equipo, r.area ? h('div', { class: 'muted' }, r.area) : null), h('td', {}, `${r.componente} – ${r.modo}`), h('td', {}, r.tecnico))))))
-        : h('div', { class: 'card muted' }, 'Sin RCA registrados este año.'));
+          h('td', {}, fmtH(r.horas)), h('td', {}, r.equipo, r.area ? h('div', { class: 'muted' }, r.area) : null), h('td', {}, [r.componente, r.modo].filter(Boolean).join(' – ') || '—', r.centro ? h('div', { class: 'muted' }, r.centro) : null), h('td', {}, r.tecnico))))))
+        : h('div', { class: 'card muted' }, 'Sin RCA registrados este año.'),
+      listaAprendida());
+  }
+  // Modos de falla y síntomas añadidos por los técnicos (el supervisor puede quitar los erróneos)
+  function listaAprendida() {
+    const caja = h('div', {});
+    const pintarA = () => rc(caja, h('h2', {}, 'Listas aprendidas (modos de falla y síntomas nuevos)'),
+      h('p', { class: 'muted' }, 'Se añaden automáticamente cuando un técnico exporta un RCA u OT con un término que no estaba en la lista. Pulse × para quitar uno erróneo o duplicado.'),
+      APR.length ? [['modo', 'Modos de falla'], ['sintoma', 'Síntomas']].map(([k, tit]) => h('div', { class: 'card' }, h('b', {}, tit),
+        h('div', { class: 'chips' }, APR.filter(a => a.tipo === k).sort((a, b) => a.texto.localeCompare(b.texto)).map(a => h('span', { class: 'chip', title: `${a.nombre || a.usuario || ''} · ${fmtDate(a.creado)}` }, a.texto, ' ',
+          h('button', { type: 'button', class: 'chip-x', onclick: async () => {
+            if (!confirmar(`¿Quitar “${a.texto}” de la lista?`)) return;
+            try { await S.db.borrarAprendido(a.id); APR = APR.filter(x => x.id !== a.id); pintarA(); } catch (x) { toast(mensajeError(x), 'error'); }
+          } }, '×')))))) : h('div', { class: 'card muted' }, 'Todavía no hay términos aprendidos.'));
+    pintarA();
+    return caja;
   }
 
   return {

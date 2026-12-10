@@ -391,3 +391,6 @@ input[type=time]::-webkit-date-and-time-value { text-align: left; }
 .t-sop tr.vacia td { color: var(--grisT); }
 .hoja-obs { margin-top: 8px; font-size: 13px; }
 .hoja-obs > div { padding: 2px 0; }
+
+/* RCA: quitar término aprendido */
+.chip-x { border: 0; background: none; color: var(--rojo, #F53F5B); font-weight: 700; padding: 0 2px; min-height: 0; cursor: pointer; }

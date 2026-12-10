@@ -10,7 +10,7 @@ export const RCA_UMBRALES_DEF = { n2: 2, n3: 8 };
 
 export const NIVELES = {
   1: { nombre: 'Nivel 1 · Orden de trabajo', corto: 'OT', color: '#ADAFAF',
-       txt: 'Paro por debajo del umbral de RCA. Basta con la Orden de Trabajo aplicando los 5 porqués al rellenarla. Puede hacer un RCA voluntario si lo considera útil.' },
+       txt: 'Paro por debajo del umbral de RCA. Formulario básico de OT: datos del paro, centro de coste, máquina, síntomas, 5 porqués y acciones ejecutadas. PDF al supervisor. Puede hacer un RCA voluntario si lo considera útil.' },
   2: { nombre: 'Nivel 2 · RCA', corto: 'RCA', color: '#2494A2',
        txt: 'Problema moderado. RCA de 1 página: definición precisa, 5 porqués, causa raíz y acciones con responsable y fecha.' },
   3: { nombre: 'Nivel 3 · RCA+', corto: 'RCA+', color: '#002C5F',

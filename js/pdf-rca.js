@@ -2,9 +2,9 @@
 //  PDF del RCA (nivel 2) y RCA+ (nivel 3). A4 vertical, logos Quant / Tgt / Ólvega,
 //  fotos insertadas al final de cada apartado.
 // =====================================================================
-import { C, logos, precargarLogos, nuevoDoc, logo, pies, aArchivo } from './pdf.js?v=1.0.5';
-import { fmtDate, fmtDateTime } from './utils.js?v=1.0.5';
-import { ISHIKAWA, SEGUIMIENTO_SEMANAS, NIVELES } from './rca-data.js?v=1.0.5';
+import { C, logos, precargarLogos, nuevoDoc, logo, pies, aArchivo } from './pdf.js?v=1.0.6';
+import { fmtDate, fmtDateTime } from './utils.js?v=1.0.6';
+import { ISHIKAWA, SEGUIMIENTO_SEMANAS, NIVELES } from './rca-data.js?v=1.0.6';
 
 // Helvetica estándar solo admite WinAnsi: se sustituyen flechas, emojis, etc.
 const WINANSI_EXTRA = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
@@ -18,7 +18,8 @@ export async function pdfRCA({ R, id, horas, tecnico, raices, acciones, calidad,
   const L = logos();
   const doc = nuevoDoc('portrait');
   const plus = R.nivel === 3;
-  const titulo = plus ? 'RCA+ · ANÁLISIS DE CAUSA RAÍZ PLUS' : 'ANÁLISIS DE CAUSA RAÍZ (RCA)';
+  const ot = R.nivel === 1;
+  const titulo = ot ? 'ORDEN DE TRABAJO · AVERÍA (NIVEL 1)' : plus ? 'RCA+ · ANÁLISIS DE CAUSA RAÍZ PLUS' : 'ANÁLISIS DE CAUSA RAÍZ (RCA)';
   const conCab = new Set();
   let Y = TOP;
 
@@ -85,7 +86,22 @@ export async function pdfRCA({ R, id, horas, tecnico, raices, acciones, calidad,
 
   // ----------------------------------------------------------- contenido
   cabecera();
-  if (!plus) {
+  if (ot) {
+    kv('Datos de la avería', [
+      ['Realizado por', tecnico], ['Supervisor de turno', R.supervisorTurno], ['Inicio del paro', fmtDateTime(R.inicio)], ['Fin del paro', fmtDateTime(R.fin)],
+      ['Tiempo de paro', fh(horas)], ['Centro de coste', R.centro], ['Máquina / equipo', R.equipo], ['Área', R.area],
+      ['TAG / nº serie', R.tag], ['OT nº', R.ot], ['Componente', R.componente], ['Modo de falla', R.modo],
+    ], true);
+    texto('Síntomas', lista(R.sintomas, R.sintomaTxt));
+    fotos(R.fotos.evidencia, 'Fotos de la avería');
+    tabla('Análisis 5 porqués', ['Nº', 'Pregunta', 'Respuesta'],
+      R.porques.map((p, i) => [i + 1, i === 0 ? '¿Por qué ocurrió la avería?' : `¿Por qué "${R.porques[i - 1]}"?`, p]).filter(r => String(r[2]).trim()),
+      { 0: { cellWidth: 9, halign: 'center' }, 1: { cellWidth: 80 } });
+    texto('Causa raíz', R.causaRaiz || [...R.porques].reverse().find(p => p.trim()) || '');
+    texto('Acciones ejecutadas', lista(R.accionEjecutada, R.accionEjecutadaTxt), 14);
+    fotos(R.fotos.reparacion, 'Reparación / pieza sustituida');
+    if (R.comentarios) texto('Observaciones', R.comentarios);
+  } else if (!plus) {
     kv('Datos generales', [
       ['RCA preparado por', tecnico], ['Supervisor de turno', R.supervisorTurno], ['Inicio del paro', fmtDateTime(R.inicio)], ['Fin del paro', fmtDateTime(R.fin)],
       ['Pérdida de producción', fh(horas)], ['Área', R.area], ['Equipo', R.equipo], ['TAG / nº serie', R.tag], ['OT', R.ot],
@@ -158,7 +174,8 @@ export async function pdfRCA({ R, id, horas, tecnico, raices, acciones, calidad,
     kv('Oportunidades de estandarización', [['¿Dónde más puede usarse?', R.estandar.donde], ['¿Solución compartida con?', R.estandar.compartida], ['Ahorro estimado (EUR)', R.ahorroEur]]);
   }
 
-  // Conclusión, calidad y firma juntas en la misma página si caben
+  // Conclusión, calidad y firma juntas en la misma página si caben (no aplica a la OT de nivel 1)
+  if (!ot) {
   doc.setFontSize(8.5);
   const altoConcl = doc.splitTextToSize(t(R.conclusion || '—'), W - 2 * M - 4).length * 3.9 + 12;
   const altoTotal = altoConcl + (calidad.items.length + 2) * 7.2 + 22;
@@ -167,12 +184,13 @@ export async function pdfRCA({ R, id, horas, tecnico, raices, acciones, calidad,
   tabla(`Calidad del análisis: ${calidad.pct}%`, ['Criterio', 'Cumple'],
     calidad.items.map(i => [i.t, { content: i.ok ? 'Sí' : 'No', styles: { textColor: i.ok ? [0, 120, 60] : C.rojo, fontStyle: 'bold', halign: 'center' } }]),
     { 1: { cellWidth: 18 } });
+  }
   salto(22);
   doc.setFontSize(8); doc.setTextColor(...C.gris);
   doc.text(t(`Elaborado por: ${tecnico}    Fecha de emisión: ${fmtDateTime(new Date())}`), M, Y + 4);
   doc.text('Firma supervisor: ____________________________', W - M, Y + 4, { align: 'right' });
-  pies(doc, `${plus ? 'RCA+' : 'RCA'} ${id}`);
-  return aArchivo(doc, `${plus ? 'RCA_plus' : 'RCA'}_${(R.equipo || 'equipo').replace(/[^\w]+/g, '_')}_${R.inicio.slice(0, 10)}.pdf`);
+  pies(doc, ot ? id : `${plus ? 'RCA+' : 'RCA'} ${id}`);
+  return aArchivo(doc, `${ot ? 'OT_averia' : plus ? 'RCA_plus' : 'RCA'}_${(R.equipo || 'equipo').replace(/[^\w]+/g, '_')}_${R.inicio.slice(0, 10)}.pdf`);
 
   // ----------------------------------------------------------- Ishikawa
   function dibujarIshikawa() {
