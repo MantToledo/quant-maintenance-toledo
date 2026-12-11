@@ -121,6 +121,48 @@ service cloud.firestore {
       allow update, delete: if supervisor();
     }
 
+    // ---- Almacén de repuestos ----
+    // Artículos: todos los leen; cualquier activo da de alta; solo el supervisor edita y borra.
+    // El técnico solo puede cambiar el stock junto con SU movimiento de salida/devolución (misma transacción).
+    // Valores (precios): colección aparte, solo supervisores. Movimientos: el técnico no puede modificarlos ni borrarlos.
+    function movAlm(mid) { return getAfter(/databases/$(database)/documents/almacenMov/$(mid)).data; }
+    match /almacen/{id} {
+      allow read: if active();
+      allow create: if supervisor() || (active() && request.resource.data.creadoPor == me().usuario
+        && request.resource.data.codigo is string && request.resource.data.codigo.size() > 0
+        && request.resource.data.cantidad is number && request.resource.data.cantidad >= 0);
+      allow update: if supervisor() || (active()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cantidad', 'ultMov', 'actualizado'])
+        && !exists(/databases/$(database)/documents/almacenMov/$(request.resource.data.ultMov))
+        && movAlm(request.resource.data.ultMov).articuloId == id
+        && movAlm(request.resource.data.ultMov).usuario == me().usuario
+        && request.resource.data.cantidad >= 0
+        && ((movAlm(request.resource.data.ultMov).tipo == 'salida' && request.resource.data.cantidad == resource.data.cantidad - movAlm(request.resource.data.ultMov).cantidad)
+          || (movAlm(request.resource.data.ultMov).tipo == 'devolucion' && request.resource.data.cantidad == resource.data.cantidad + movAlm(request.resource.data.ultMov).cantidad)));
+      allow delete: if supervisor();
+      match /fotos/{n} {
+        allow read: if active();
+        allow create: if supervisor() || (active() && !exists(/databases/$(database)/documents/almacen/$(id))
+          && getAfter(/databases/$(database)/documents/almacen/$(id)).data.creadoPor == me().usuario);
+        allow update, delete: if supervisor();
+      }
+    }
+    match /almacenValor/{id} {
+      allow read, write: if supervisor();
+    }
+    match /almacenMov/{id} {
+      allow read: if active();
+      allow create: if supervisor() || (active() && request.resource.data.usuario == me().usuario
+        && request.resource.data.cantidad is number && request.resource.data.cantidad > 0
+        && ((request.resource.data.tipo in ['salida', 'devolucion']
+              && getAfter(/databases/$(database)/documents/almacen/$(request.resource.data.articuloId)).data.ultMov == id)
+          || (request.resource.data.tipo == 'alta'
+              && !exists(/databases/$(database)/documents/almacen/$(request.resource.data.articuloId))
+              && getAfter(/databases/$(database)/documents/almacen/$(request.resource.data.articuloId)).data.cantidad == request.resource.data.cantidad)));
+      allow update: if false;
+      allow delete: if supervisor();
+    }
+
     // ---- Permisos de trabajo TGT (caliente, LOTO, altura, espacios confinados) ----
     // El técnico crea el suyo (abierto) y lo completa/cierra mientras esté abierto. El supervisor ve y borra todos.
     match /permisos/{id} {

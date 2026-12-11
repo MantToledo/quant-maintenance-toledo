@@ -5,10 +5,10 @@
 //  (PDF de finalización). El permiso abierto se guarda en Firebase
 //  (colección "permisos") para poder cerrarlo desde cualquier móvil.
 // =====================================================================
-import { h, toast, confirmar, fmtDate, fmtDateTime, pad2, todayISO } from './utils.js?v=1.0.7';
-import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.7';
-import { PERMISOS, ORDEN_PERMISOS, camposDe, GASES } from './permisos-data.js?v=1.0.7';
-import { rellenarPermiso } from './pdf-permisos.js?v=1.0.7';
+import { h, toast, confirmar, fmtDate, fmtDateTime, pad2, todayISO } from './utils.js?v=1.0.8';
+import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.8';
+import { PERMISOS, ORDEN_PERMISOS, camposDe, GASES } from './permisos-data.js?v=1.0.8';
+import { rellenarPermiso } from './pdf-permisos.js?v=1.0.8';
 
 const rc = (el, ...c) => el.replaceChildren(...c.flat(Infinity).filter(x => x !== null && x !== undefined && x !== false && x !== ''));
 const ahora = () => { const d = new Date(); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };

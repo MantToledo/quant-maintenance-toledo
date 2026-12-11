@@ -1,10 +1,10 @@
 // =====================================================================
 //  Generación de PDF (jsPDF + AutoTable, en el propio móvil).
 // =====================================================================
-import { cargarImagen, fmtDate, fmtDateTime, rangoSemana, pad2, weeksInYear } from './utils.js?v=1.0.7';
-import { ZONAS, REGISTRO, ESCALA, MESES } from './data.js?v=1.0.7';
-import { APP_NOMBRE } from './config.js?v=1.0.7';
-import { envolverPDF } from './i18n.js?v=1.0.7';
+import { cargarImagen, fmtDate, fmtDateTime, rangoSemana, pad2, weeksInYear } from './utils.js?v=1.0.8';
+import { ZONAS, REGISTRO, ESCALA, MESES } from './data.js?v=1.0.8';
+import { APP_NOMBRE } from './config.js?v=1.0.8';
+import { envolverPDF } from './i18n.js?v=1.0.8';
 
 export const C = {
   azul: [0, 44, 95], verde: [0, 196, 107], rojo: [245, 63, 91], amarillo: [255, 220, 65],
@@ -480,4 +480,44 @@ export async function pdfParte(p) {
   doc.text('Firma técnico', 222.5, y + 18.5, { align: 'center' }); doc.text('Recibido supervisor', 268.5, y + 18.5, { align: 'center' });
   pies(doc, `Parte de turno ${pad2(dd)}/${pad2(mm)}/${yy} · ${p.tecnico || ''}`);
   return aArchivo(doc, `Parte_${p.fecha}_${(p.usuario || '')}_${String(p.turno || '').replace(/ñ/g, 'n')}.pdf`);
+}
+
+// --------------------------------------------------------------- ALMACÉN: inventario valorado y etiquetas QR
+const eur = n => (Number(n) || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+export async function pdfInventario({ filas, planta, filtro, conValor = true }) {
+  await precargarLogos();
+  const doc = nuevoDoc('landscape');
+  const total = filas.reduce((s, f) => s + (Number(f.valor) || 0), 0);
+  const head = ['Ubicación', 'Código', 'Descripción', 'Referencia', 'Ud.', 'Cantidad', 'Stock mín.', ...(conValor ? ['Precio unit.', 'Valor'] : [])];
+  doc.autoTable({
+    startY: 30, margin: { left: 10, right: 10, top: 30, bottom: 14 }, theme: 'grid',
+    head: [head],
+    body: filas.map(f => [f.ubicacion, f.codigo, f.descripcion, f.referencia || '', f.unidad || 'ud',
+      { content: String(f.cantidad), styles: { halign: 'right', fontStyle: f.bajo ? 'bold' : 'normal', textColor: f.bajo ? C.rojo : C.negro } },
+      { content: f.stockMin ? String(f.stockMin) : '', styles: { halign: 'right' } },
+      ...(conValor ? [{ content: f.precio ? eur(f.precio) : '—', styles: { halign: 'right' } }, { content: f.precio ? eur(f.valor) : '—', styles: { halign: 'right' } }] : [])]),
+    foot: conValor ? [[{ content: `TOTAL (${filas.length} artículos · ${filas.filter(f => !f.precio).length} sin precio)`, colSpan: head.length - 1, styles: { halign: 'right' } }, { content: eur(total), styles: { halign: 'right' } }]] : undefined,
+    styles: { fontSize: 8.5, cellPadding: 1.5, lineColor: C.grisM, lineWidth: 0.2, textColor: C.negro, valign: 'middle' },
+    headStyles: { fillColor: C.azul, textColor: 255, fontStyle: 'bold' }, footStyles: { fillColor: C.grisL, textColor: C.azul, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: [247, 247, 245] },
+    columnStyles: { 0: { cellWidth: 20 }, 1: { cellWidth: 24 }, 3: { cellWidth: 38 }, 4: { cellWidth: 12 }, 5: { cellWidth: 18 }, 6: { cellWidth: 18 }, ...(conValor ? { 7: { cellWidth: 24 }, 8: { cellWidth: 26 } } : {}) },
+    didDrawPage: () => {
+      cabecera(doc, conValor ? 'Inventario valorado' : 'Inventario', `Almacén de repuestos · ${planta}`);
+      doc.setFontSize(7.5); doc.setTextColor(...C.gris);
+      doc.text(`Emitido: ${fmtDateTime(new Date())} · ${filtro}${conValor ? ' · Valor total: ' + eur(total) : ''}`, 10, 25); doc.setTextColor(...C.negro);
+    },
+  });
+  pies(doc, conValor ? 'Inventario valorado · CONFIDENCIAL' : 'Inventario');
+  return aArchivo(doc, `Inventario${conValor ? '_valorado' : ''}_${planta}_${new Date().toISOString().slice(0, 10)}.pdf`);
+}
+// Hoja A4 de etiquetas 70 × 37 mm (3 × 8): imágenes PNG ya generadas
+export async function pdfEtiquetas(imagenes, nombre) {
+  await cargarLibsPDF();
+  const doc = nuevoDoc('portrait');
+  imagenes.forEach((img, i) => {
+    const k = i % 24; if (i && !k) doc.addPage();
+    const x = (k % 3) * 70, y = 0.5 + Math.floor(k / 3) * 37;
+    doc.addImage(img, 'PNG', x + 1, y + 0.5, 68, 68 * 444 / 840, undefined, 'FAST');
+  });
+  return aArchivo(doc, nombre);
 }

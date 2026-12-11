@@ -6,9 +6,9 @@
 //  plan de acciones y datos de envío. Las respuestas de los checklists,
 //  las fotos y el registro diario NO se guardan (solo van en el PDF).
 // =====================================================================
-import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.0.7';
-import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.0.7';
-import { GRUPOS_ROTACION } from './data.js?v=1.0.7';
+import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.0.8';
+import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.0.8';
+import { GRUPOS_ROTACION } from './data.js?v=1.0.8';
 
 const emailDe = u => `${u.trim().toLowerCase()}@${DOMINIO_USUARIOS}`;
 export const usuarioValido = u => /^[a-z0-9._-]{3,30}$/.test(u);
@@ -115,6 +115,85 @@ export async function crearFirebaseDB() {
     async permisosUsuario(u) { return lista(fb.query(col('permisos'), fb.where('usuario', '==', u))); },
     async permisosAnio(y) { return lista(fb.query(col('permisos'), fb.where('fechaIni', '>=', `${y}-01-01`), fb.where('fechaIni', '<=', `${y}-12-31`))); },
     async borrarPermiso(id) { await fb.deleteDoc(ref('permisos', id)); },
+    // ---- Almacén de repuestos (stock por transacción: artículo + movimiento a la vez)
+    async almArticulos() { return lista(col('almacen')); },
+    async almArticulo(id) { const x = await fb.getDoc(ref('almacen', id)); return x.exists() ? { id, ...x.data() } : null; },
+    async almFotos(id) { return (await lista(fb.collection(fs, 'almacen', id, 'fotos'))).sort((a, b) => a.id.localeCompare(b.id)); },
+    async almCrear(id, art, fotos = [], mov = null) {
+      const rA = ref('almacen', id);
+      await fb.runTransaction(fs, async tx => {
+        if ((await tx.get(rA)).exists()) throw new Error(`Ya existe un artículo con el código ${art.codigo}`);
+        tx.set(rA, art);
+        fotos.forEach((f, i) => tx.set(fb.doc(fs, 'almacen', id, 'fotos', String(i + 1)), f));
+        if (mov) tx.set(fb.doc(col('almacenMov')), mov);
+      });
+    },
+    async almEditar(id, datos, fotos = null) {
+      const b = fb.writeBatch(fs);
+      b.update(ref('almacen', id), datos);
+      if (fotos) {
+        for (const f of await this.almFotos(id)) b.delete(fb.doc(fs, 'almacen', id, 'fotos', f.id));
+        fotos.forEach((f, i) => b.set(fb.doc(fs, 'almacen', id, 'fotos', String(i + 1)), { data: f.data, w: f.w, h: f.h }));
+      }
+      await b.commit();
+    },
+    async almBorrar(id) {
+      const b = fb.writeBatch(fs);
+      for (const f of await this.almFotos(id)) b.delete(fb.doc(fs, 'almacen', id, 'fotos', f.id));
+      b.delete(ref('almacenValor', id)); b.delete(ref('almacen', id));
+      await b.commit();
+    },
+    async almValores() { return Object.fromEntries((await lista(col('almacenValor'))).map(v => [v.id, v])); },
+    async almGuardarValor(id, d) { await fb.setDoc(ref('almacenValor', id), d, { merge: true }); },
+    async almMovimientos({ articuloId, usuario, desde } = {}) {
+      const q = articuloId ? fb.where('articuloId', '==', articuloId) : usuario ? fb.where('usuario', '==', usuario) : fb.where('fecha', '>=', desde || '2000-01-01');
+      return lista(fb.query(col('almacenMov'), q));
+    },
+    // lineas: [{ id, cantidad, porQR }] · cab: { tipo, ot, equipo, obs, usuario, nombre, vale, motivo }
+    async almRegistrar(lineas, cab) {
+      return fb.runTransaction(fs, async tx => {
+        const refs = lineas.map(l => ref('almacen', l.id));
+        const docs = await Promise.all(refs.map(r => tx.get(r)));
+        const ahora = new Date().toISOString(), err = [];
+        const calc = docs.map((d, i) => {
+          if (!d.exists()) { err.push(`${lineas[i].id}: no existe`); return null; }
+          const a = d.data(), antes = Number(a.cantidad) || 0, signo = cab.tipo === 'salida' ? -1 : cab.tipo === 'ajuste' ? 0 : 1;
+          const despues = cab.tipo === 'ajuste' ? Number(lineas[i].contado) : antes + signo * Number(lineas[i].cantidad);
+          if (despues < 0) err.push(`${a.codigo}: stock ${antes} ${a.unidad || 'ud'}, se piden ${lineas[i].cantidad}`);
+          return { a, antes, despues };
+        });
+        if (err.length) { const e = new Error('Stock insuficiente: ' + err.join(' · ')); e.code = 'stock'; throw e; }
+        const ids = [];
+        calc.forEach(({ a, antes, despues }, i) => {
+          const rm = fb.doc(col('almacenMov')); ids.push(rm.id);
+          const cant = cab.tipo === 'ajuste' ? Math.abs(despues - antes) : Number(lineas[i].cantidad);
+          const upd = { cantidad: despues, ultMov: rm.id, actualizado: ahora };
+          if (cab.tipo === 'ajuste') Object.assign(upd, { ultRecuento: ahora });
+          tx.update(refs[i], upd);
+          if (cab.tipo !== 'ajuste' || despues !== antes)
+            tx.set(rm, { vale: cab.vale, tipo: cab.tipo, articuloId: lineas[i].id, codigo: a.codigo, descripcion: a.descripcion || '', ubicacion: a.ubicacion || '', unidad: a.unidad || 'ud',
+              cantidad: cant, signo: despues >= antes ? 1 : -1, stockAntes: antes, stockDespues: despues, ot: cab.ot || '', equipo: cab.equipo || '', obs: cab.obs || '', motivo: cab.motivo || '',
+              porQR: !!lineas[i].porQR, usuario: cab.usuario, nombre: cab.nombre, fecha: ahora });
+        });
+        return ids;
+      });
+    },
+    async almAnular(m, motivo, quien) {
+      const rA = ref('almacen', m.articuloId), rM = ref('almacenMov', m.id);
+      await fb.runTransaction(fs, async tx => {
+        const d = await tx.get(rA), x = await tx.get(rM);
+        if (!x.exists()) throw new Error('El movimiento ya no existe');
+        const ahora = new Date().toISOString(), rN = fb.doc(col('almacenMov'));
+        if (d.exists()) {
+          const antes = Number(d.data().cantidad) || 0, despues = antes - (m.signo || (m.tipo === 'salida' ? -1 : 1)) * Number(m.cantidad);
+          tx.update(rA, { cantidad: despues, ultMov: rN.id, actualizado: ahora });
+          tx.set(rN, { vale: m.vale, tipo: 'anulacion', articuloId: m.articuloId, codigo: m.codigo, descripcion: m.descripcion, ubicacion: m.ubicacion, unidad: m.unidad,
+            cantidad: Number(m.cantidad), signo: despues >= antes ? 1 : -1, stockAntes: antes, stockDespues: despues, ot: m.ot, equipo: m.equipo, obs: `Anula ${m.tipo} de ${m.nombre} (${m.fecha.slice(0, 16).replace('T', ' ')})`,
+            motivo, porQR: false, usuario: quien.usuario, nombre: quien.nombre, fecha: ahora });
+        }
+        tx.delete(rM);
+      });
+    },
     // ---- Solicitudes de material
     async leerListasSol() { const d = await fb.getDoc(ref('config', 'listasSolicitud')); return d.exists() ? d.data() : {}; },
     async crearSolicitud(sol, fotos) {
@@ -206,6 +285,28 @@ export function crearDemoDB() {
         pImp: 0.62, pAsp: -10, visual: 'OK', responsable: '217 (J.C)', obs: n === 2 ? 'Manómetro marca 0,1 bar por avería' : '', usuario: 'jlumbreras', tecnico: 'Javier Lumbreras', creado: new Date().toISOString() });
     }
   }
+  // Almacén de ejemplo (modo demo)
+  const alm = new Map(), almFotos = new Map(), almMov = new Map(); let almSeq = 0; const almVal = {};
+  [['1A-11', 'R-0001', 'RODAMIENTO RÍGIDO DE BOLAS 6205-2RS', '6205-2RSH/C3', 8, 'ud', 4, 6.8, 'SKF'],
+   ['1A-21', 'R-0002', 'RODAMIENTO RÍGIDO DE BOLAS 6206-2RS', '6206-2RSH', 3, 'ud', 4, 8.9, 'SKF'],
+   ['1B-11', 'R-0010', 'CORREA DENTADA HTD 8M-1200-30', '8M-1200-30', 2, 'ud', 2, 41.5, 'Gates'],
+   ['1B-12', 'R-0011', 'CORREA TRAPEZOIDAL SPA 1250', 'SPA1250', 4, 'ud', 2, 12.3, 'Optibelt'],
+   ['1B-13', 'R-0012', 'CORREA TRAPEZOIDAL SPZ 1000', 'SPZ1000', 0, 'ud', 2, 9.75, 'Optibelt'],
+   ['1B-21', 'R-0013', 'TENSOR DE CORREA SE 11', 'SE11', 1, 'ud', 1, 55, 'Rosta'],
+   ['1B-31', 'R-0014', 'POLEA SPZ 2 CANALES D.100', 'SPZ100-2', 2, 'ud', 0, 23.4, ''],
+   ['1C-11', 'E-0100', 'SENSOR INDUCTIVO M12 PNP NA', 'IFM IFS204', 5, 'ud', 3, 38.2, 'IFM'],
+   ['1C-21', 'E-0101', 'FUSIBLE 10X38 4A gG', '10X38-4A', 20, 'ud', 10, 0.95, ''],
+   ['1D-11', 'E-0102', 'CONTACTOR 3P 9A 24VDC', 'LC1D09BD', 2, 'ud', 1, 48.6, 'Schneider'],
+   ['2A-11', 'N-0200', 'JUNTA TÓRICA 40X3 NBR', 'OR-40X3-NBR', 50, 'ud', 20, 0.35, ''],
+   ['2A-12', 'N-0201', 'MANGUERA NEUMÁTICA PU 8X6 AZUL', 'PU8X6', 25, 'm', 10, 1.1, 'SMC'],
+   ['2C-11', 'L-0300', 'GRASA LITIO EP2 400 G', 'EP2-400', 6, 'ud', 4, 7.2, ''],
+  ].forEach(([ubicacion, codigo, descripcion, referencia, cantidad, unidad, stockMin, precio, proveedor], i) => {
+    const id = codigo; alm.set(id, { codigo, descripcion, referencia, ubicacion, cantidad, unidad, stockMin, creadoPor: 'supervisor', creadoNombre: 'Supervisor Demo',
+      creado: '2026-11-01T08:00:00.000Z', actualizado: '2026-11-01T08:00:00.000Z', ultRecuento: i % 3 ? '2026-11-01T08:00:00.000Z' : '' });
+    almVal[id] = { precio, proveedor };
+  });
+  almMov.set('m' + (++almSeq), { vale: 'V-DEMO-1', tipo: 'salida', articuloId: 'R-0010', codigo: 'R-0010', descripcion: 'CORREA DENTADA HTD 8M-1200-30', ubicacion: '1B-11', unidad: 'ud',
+    cantidad: 1, signo: -1, stockAntes: 3, stockDespues: 2, ot: 'ES3250101', equipo: 'ENVASADORA', obs: '', porQR: true, usuario: 'jlumbreras', nombre: 'Javier Lumbreras', fecha: new Date(Date.now() - 2 * 864e5).toISOString() });
   const permisos = new Map(); let permSeq = 0;
   const aprendido = new Map([['modo_cavitacion', { tipo: 'modo', texto: 'Cavitación', usuario: 'jlumbreras', nombre: 'Demo', creado: '2026-01-01T00:00:00Z' }]]);
   const rcas = [
@@ -318,6 +419,45 @@ export function crearDemoDB() {
     async permisosUsuario(u) { return delay([...permisos.entries()].filter(([, p]) => p.usuario === u).map(([id, p]) => ({ id, ...copia(p) }))); },
     async permisosAnio(y) { return delay([...permisos.entries()].filter(([, p]) => (p.fechaIni || '').startsWith(String(y))).map(([id, p]) => ({ id, ...copia(p) }))); },
     async borrarPermiso(id) { permisos.delete(id); },
+    async almArticulos() { return delay([...alm.entries()].map(([id, a]) => ({ id, ...copia(a) }))); },
+    async almArticulo(id) { return delay(alm.has(id) ? { id, ...copia(alm.get(id)) } : null); },
+    async almFotos(id) { return delay(copia(almFotos.get(id) || []).map((f, i) => ({ id: String(i + 1), ...f }))); },
+    async almCrear(id, art, fotos = [], mov = null) {
+      if (alm.has(id)) throw new Error(`Ya existe un artículo con el código ${art.codigo}`);
+      alm.set(id, copia(art)); almFotos.set(id, copia(fotos)); if (mov) almMov.set('m' + (++almSeq), copia(mov));
+    },
+    async almEditar(id, datos, fotos = null) { Object.assign(alm.get(id), copia(datos)); if (fotos) almFotos.set(id, copia(fotos.map(f => ({ data: f.data, w: f.w, h: f.h })))); },
+    async almBorrar(id) { alm.delete(id); almFotos.delete(id); delete almVal[id]; },
+    async almValores() { return delay(copia(almVal)); },
+    async almGuardarValor(id, d) { almVal[id] = { ...(almVal[id] || {}), ...copia(d) }; },
+    async almMovimientos({ articuloId, usuario, desde } = {}) {
+      return delay([...almMov.entries()].map(([id, m]) => ({ id, ...copia(m) }))
+        .filter(m => articuloId ? m.articuloId === articuloId : usuario ? m.usuario === usuario : m.fecha >= (desde || '2000')));
+    },
+    async almRegistrar(lineas, cab) {
+      const ahora = new Date().toISOString(), err = [];
+      const calc = lineas.map(l => { const a = alm.get(l.id); const antes = Number(a.cantidad) || 0;
+        const despues = cab.tipo === 'ajuste' ? Number(l.contado) : antes + (cab.tipo === 'salida' ? -1 : 1) * Number(l.cantidad);
+        if (despues < 0) err.push(`${a.codigo}: stock ${antes} ${a.unidad || 'ud'}, se piden ${l.cantidad}`); return { a, antes, despues }; });
+      if (err.length) { const e = new Error('Stock insuficiente: ' + err.join(' · ')); e.code = 'stock'; throw e; }
+      const ids = [];
+      calc.forEach(({ a, antes, despues }, i) => {
+        const id = 'm' + (++almSeq); ids.push(id);
+        a.cantidad = despues; a.actualizado = ahora; if (cab.tipo === 'ajuste') a.ultRecuento = ahora;
+        if (cab.tipo !== 'ajuste' || despues !== antes)
+          almMov.set(id, { vale: cab.vale, tipo: cab.tipo, articuloId: lineas[i].id, codigo: a.codigo, descripcion: a.descripcion || '', ubicacion: a.ubicacion || '', unidad: a.unidad || 'ud',
+            cantidad: cab.tipo === 'ajuste' ? Math.abs(despues - antes) : Number(lineas[i].cantidad), signo: despues >= antes ? 1 : -1, stockAntes: antes, stockDespues: despues,
+            ot: cab.ot || '', equipo: cab.equipo || '', obs: cab.obs || '', motivo: cab.motivo || '', porQR: !!lineas[i].porQR, usuario: cab.usuario, nombre: cab.nombre, fecha: ahora });
+      });
+      return ids;
+    },
+    async almAnular(m, motivo, quien) {
+      const a = alm.get(m.articuloId), ahora = new Date().toISOString();
+      if (a) { const antes = a.cantidad, despues = antes - (m.signo || -1) * Number(m.cantidad); a.cantidad = despues;
+        almMov.set('m' + (++almSeq), { ...copia(m), id: undefined, tipo: 'anulacion', signo: despues >= antes ? 1 : -1, stockAntes: antes, stockDespues: despues, motivo,
+          obs: `Anula ${m.tipo} de ${m.nombre}`, porQR: false, usuario: quien.usuario, nombre: quien.nombre, fecha: ahora }); }
+      almMov.delete(m.id);
+    },
     async leerListasSol() { return {}; },
     async crearSolicitud(sol, fotos) { const id = 's' + Date.now(); sols.set(id, copia(sol)); fotosSol.set(id, copia(fotos)); return id; },
     async actualizarSolicitud(id, d) { Object.assign(sols.get(id), copia(d)); },
