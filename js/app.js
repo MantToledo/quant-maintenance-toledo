@@ -1,22 +1,22 @@
 // =====================================================================
 //  Quant Maintenance - Toledo · aplicación principal
 // =====================================================================
-import { APP_NOMBRE } from './config.js?v=1.0.8';
-const APP_VERSION = '1.0.8';   // versión de la app (config.js ya no la define)
-import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.0.8';
-import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.0.8';
+import { APP_NOMBRE } from './config.js?v=1.0.9';
+const APP_VERSION = '1.0.9';   // versión de la app (config.js ya no la define)
+import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.0.9';
+import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.0.9';
 import { h, toast, confirmar, isoWeek, weeksInYear, weekKey, asigId, rangoSemana, pad2, fmtDate, fmtDateTime,
-  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.0.8';
-import { crearModuloRCA } from './rca.js?v=1.0.8';
-import { crearModuloMas } from './mas.js?v=1.0.8';
-import { iniciarTraduccion, tr } from './i18n.js?v=1.0.8';
-import { crearModuloSolicitudes } from './solicitudes.js?v=1.0.8';
-import { crearModuloPartes } from './partes.js?v=1.0.8';
-import { crearModuloPermisos } from './permisos.js?v=1.0.8';
-import { crearModuloAlmacen } from './almacen.js?v=1.0.8';
-import { crearModuloChecklists } from './checklists.js?v=1.0.8';
-import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.8';
-import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.0.8';
+  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.0.9';
+import { crearModuloRCA } from './rca.js?v=1.0.9';
+import { crearModuloMas } from './mas.js?v=1.0.9';
+import { iniciarTraduccion, tr } from './i18n.js?v=1.0.9';
+import { crearModuloSolicitudes } from './solicitudes.js?v=1.0.9';
+import { crearModuloPartes } from './partes.js?v=1.0.9';
+import { crearModuloPermisos } from './permisos.js?v=1.0.9';
+import { crearModuloAlmacen } from './almacen.js?v=1.0.9';
+import { crearModuloChecklists } from './checklists.js?v=1.0.9';
+import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.9';
+import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.0.9';
 
 const S = { db: null, user: null, sucioC: false, sucioR: false, form: null, registro: null, envio: {} };
 // Borradores (ver borrador.js): se guardan en el móvil mientras se rellena.
@@ -463,9 +463,23 @@ function vistaCompartir(archivo, { asunto, texto, alFinalizar, textoFin = 'Final
   const url = URL.createObjectURL(archivo);
   const puedeCompartir = !!(navigator.canShare && navigator.canShare({ files: [archivo] }));
   const descargar = () => { const l = h('a', { href: url, download: archivo.name }); document.body.append(l); l.click(); l.remove(); };
-  const compartir = async () => {
-    try { await navigator.share({ files: [archivo], title: asunto, text: texto }); }
-    catch (e) { if (e.name !== 'AbortError') toast('No se pudo compartir: ' + e.message, 'error'); }
+  // Algunos Android rechazan compartir archivo + texto ("Permission denied"): se reintenta solo con el PDF
+  // (necesita otra pulsación) y, mientras tanto, se descarga para adjuntarlo a mano.
+  const ayuda = h('div', {});
+  const compartir = async (soloArchivo = false) => {
+    rc(ayuda);
+    try { await navigator.share(soloArchivo ? { files: [archivo] } : { files: [archivo], title: asunto, text: texto }); }
+    catch (e) {
+      if (e.name === 'AbortError') return;
+      console.warn('share', e);
+      if (!soloArchivo) {
+        rc(ayuda, h('div', { class: 'aviso aviso-aviso' }, 'El móvil no abrió el menú de compartir. Pulse ', h('b', {}, 'Reintentar'), ' (envía solo el PDF) o use ', h('b', {}, 'Descargar PDF'), ' y adjúntelo en WhatsApp (📎 → Documento → Descargas).'),
+          h('button', { class: 'btn-verde', onclick: () => compartir(true) }, '📤 Reintentar enviar el PDF'));
+      } else {
+        descargar();
+        rc(ayuda, h('div', { class: 'aviso aviso-aviso' }, 'Este móvil no permite enviar el PDF desde la app (', e.message, '). Se ha descargado: en WhatsApp o en el correo, adjúntelo desde Descargas (📎 → Documento).'));
+      }
+    }
   };
   const wa = (S.envio.whatsapp || '').replace(/\D/g, '');
   const mail = S.envio.email || '';
@@ -474,7 +488,7 @@ function vistaCompartir(archivo, { asunto, texto, alFinalizar, textoFin = 'Final
     h('h2', {}, 'PDF generado'),
     h('div', { class: 'nombre' }, archivo.name), h('div', { class: 'muted' }, `${(archivo.size / 1024).toFixed(0)} KB`),
     h('div', { class: 'acciones-fila' },
-      puedeCompartir ? h('button', { class: 'btn-verde', onclick: compartir }, '📤 Enviar PDF (WhatsApp, correo…)') : null,
+      puedeCompartir ? h('button', { class: 'btn-verde', onclick: () => compartir(false) }, '📤 Enviar PDF (WhatsApp, correo…)') : null, ayuda,
       h('a', { class: 'btn btn-sec', href: url, target: '_blank', rel: 'noopener' }, '👁 Ver PDF'),
       h('button', { class: 'btn-sec', onclick: descargar }, '⬇ Descargar PDF'),
       !puedeCompartir ? h('p', { class: 'muted' }, 'Este navegador no permite adjuntar el PDF directamente. Descárguelo y adjúntelo en WhatsApp o en el correo con los botones siguientes.') : null,
@@ -515,8 +529,12 @@ function vistaRegistro() {
             h('div', { class: 'seg' },
               h('button', { class: r.estado === 'C' ? 'sel-ok' : '', onclick: () => { r.estado = 'C'; marcar(); pf(); upd(); } }, 'Conforme'),
               h('button', { class: r.estado === 'NC' ? 'sel-nok' : '', onclick: () => { r.estado = 'NC'; marcar(); pf(); upd(); } }, 'No conforme')),
-            it.valores ? h('div', { class: 'valores' }, it.valores.map(v => h('div', {}, h('label', {}, `${v.l} (${v.u})`),
-              h('input', { type: 'text', inputmode: 'decimal', value: r[v.k] ?? '', oninput: e => { r[v.k] = e.target.value.trim(); marcar(); } })))) : null,
+            it.valores ? h('div', { class: 'valores' }, it.valores.map(v => {
+              const inp = h('input', { type: 'text', inputmode: 'decimal', value: r[v.k] ?? '', oninput: e => { r[v.k] = e.target.value.trim().replace('−', '-'); marcar(); } });
+              // ºC: botón ± porque el teclado numérico de muchos Android no tiene el signo menos
+              const signo = v.u === 'ºC' ? h('button', { type: 'button', class: 'btn-sec', title: 'Cambiar signo', onclick: () => { const x = String(inp.value || '').trim(); inp.value = x.startsWith('-') ? x.slice(1) : '-' + x; r[v.k] = inp.value; marcar(); inp.focus(); } }, '±') : null;
+              return h('div', {}, h('label', {}, `${v.l} (${v.u})`), signo ? h('div', { class: 'num-signo' }, signo, inp) : inp);
+            })) : null,
             h('input', { class: 'obs', placeholder: r.estado === 'NC' ? 'Observaciones (obligatorio si no conforme)' : 'Observaciones', value: r.obs || '', oninput: e => { r.obs = e.target.value; marcar(); } }));
           pf();
           return fila;

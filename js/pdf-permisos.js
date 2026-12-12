@@ -4,7 +4,7 @@
 //  las marcas y las firmas: el documento queda igual que el original.
 //  Librería: pdf-lib (lib/pdf-lib.min.js, se descarga al primer uso).
 // =====================================================================
-import { camposDe, GASES } from './permisos-data.js?v=1.0.8';
+import { camposDe, GASES } from './permisos-data.js?v=1.0.9';
 
 const TINTA = [0.05, 0.15, 0.55];
 const PAD = 2;

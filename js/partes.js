@@ -7,9 +7,9 @@
 //  · Cierre de semana: plan publicado (estado en Máximo) frente a partes.
 //  Los partes se guardan en Firebase (colección "partes") 90 días.
 // =====================================================================
-import { h, toast, confirmar, pad2, isoWeek, mondayOf } from './utils.js?v=1.0.8';
-import { tr } from './i18n.js?v=1.0.8';
-import { pdfParte, SEGURIDAD_PARTE } from './pdf.js?v=1.0.8';
+import { h, toast, confirmar, pad2, isoWeek, mondayOf } from './utils.js?v=1.0.9';
+import { tr } from './i18n.js?v=1.0.9';
+import { pdfParte, SEGURIDAD_PARTE } from './pdf.js?v=1.0.9';
 
 export const TURNOS = ['Mañana', 'Tarde', 'Noche', 'Partido'];
 export const DIAS_CONSERVAR_PARTES = 90;

@@ -6,8 +6,8 @@
 //   · Check list SOPLANTE (semanal, como la hoja de papel) → chkSoplante
 //  Un registro se puede corregir o borrar mientras no esté importado.
 // =====================================================================
-import { h, toast, confirmar, pad2, isoWeek, mondayOf, fmtDate, fmtDateTime } from './utils.js?v=1.0.8';
-import { tr } from './i18n.js?v=1.0.8';
+import { h, toast, confirmar, pad2, isoWeek, mondayOf, fmtDate, fmtDateTime } from './utils.js?v=1.0.9';
+import { tr } from './i18n.js?v=1.0.9';
 
 export const CHECKS = {
   bacto: { col: 'chkBacto', titulo: 'Check list diario BACTOFUGADORA', ic: '🧪', color: '#2494A2',
@@ -43,8 +43,13 @@ export function crearModuloChecklists(ctx) {
     pintar();
     return cont;
   }
-  const campoNum = (obj, k, etiqueta, ph) => h('div', {}, h('label', {}, etiqueta),
-    h('input', { type: 'text', inputmode: 'decimal', value: obj[k] ?? '', placeholder: ph || '', oninput: e => { obj[k] = e.target.value; } }));
+  // signo: añade un botón ± (el teclado numérico de muchos Android no tiene el signo menos)
+  const campoNum = (obj, k, etiqueta, ph, signo = false) => {
+    const inp = h('input', { type: 'text', inputmode: 'decimal', value: obj[k] ?? '', placeholder: ph || '', oninput: e => { obj[k] = e.target.value.replace('−', '-'); } });
+    if (!signo) return h('div', {}, h('label', {}, etiqueta), inp);
+    const cambiar = () => { const v = String(inp.value || '').trim().replace('−', '-'); inp.value = v.startsWith('-') ? v.slice(1) : '-' + v; obj[k] = inp.value; inp.focus(); };
+    return h('div', {}, h('label', {}, etiqueta), h('div', { class: 'num-signo' }, h('button', { type: 'button', class: 'btn-sec', title: 'Cambiar signo', onclick: cambiar }, '±'), inp));
+  };
 
   // ---------------------------------------------------------------- menú
   async function vistaMenu() {
@@ -240,7 +245,7 @@ export function crearModuloChecklists(ctx) {
           campoNum(R, 'tEje', tr('Tª aceite · eje (ºC)')),
           campoNum(R, 'tPin', tr('Tª aceite · piñones (ºC)')),
           campoNum(R, 'pImp', tr('Presión impulsión (bar)'), 'ej. 0,65'),
-          campoNum(R, 'pAsp', tr('Presión aspiración (mbar)'), 'ej. -10')),
+          campoNum(R, 'pAsp', tr('Presión aspiración (mbar)'), 'ej. -10 (± para el signo)', true)),
         h('label', {}, 'Inspección visual'), opciones(R, 'visual', OKNOK),
         h('label', {}, 'Técnico / responsable'), h('input', { value: R.responsable || '', oninput: e => { R.responsable = e.target.value; } }),
         h('label', {}, 'Observaciones'), h('textarea', { rows: 2, value: R.obs || '', oninput: e => { R.obs = e.target.value; } }),
