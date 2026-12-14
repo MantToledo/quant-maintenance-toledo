@@ -1,22 +1,22 @@
 // =====================================================================
 //  Quant Maintenance - Toledo · aplicación principal
 // =====================================================================
-import { APP_NOMBRE } from './config.js?v=1.0.9';
-const APP_VERSION = '1.0.9';   // versión de la app (config.js ya no la define)
-import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.0.9';
-import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.0.9';
+import { APP_NOMBRE } from './config.js?v=1.1.0';
+const APP_VERSION = '1.1.0';   // versión de la app (config.js ya no la define)
+import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.1.0';
+import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.1.0';
 import { h, toast, confirmar, isoWeek, weeksInYear, weekKey, asigId, rangoSemana, pad2, fmtDate, fmtDateTime,
-  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.0.9';
-import { crearModuloRCA } from './rca.js?v=1.0.9';
-import { crearModuloMas } from './mas.js?v=1.0.9';
-import { iniciarTraduccion, tr } from './i18n.js?v=1.0.9';
-import { crearModuloSolicitudes } from './solicitudes.js?v=1.0.9';
-import { crearModuloPartes } from './partes.js?v=1.0.9';
-import { crearModuloPermisos } from './permisos.js?v=1.0.9';
-import { crearModuloAlmacen } from './almacen.js?v=1.0.9';
-import { crearModuloChecklists } from './checklists.js?v=1.0.9';
-import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.0.9';
-import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.0.9';
+  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.1.0';
+import { crearModuloRCA } from './rca.js?v=1.1.0';
+import { crearModuloMas } from './mas.js?v=1.1.0';
+import { iniciarTraduccion, tr } from './i18n.js?v=1.1.0';
+import { crearModuloSolicitudes } from './solicitudes.js?v=1.1.0';
+import { crearModuloPartes } from './partes.js?v=1.1.0';
+import { crearModuloPermisos } from './permisos.js?v=1.1.0';
+import { crearModuloAlmacen } from './almacen.js?v=1.1.0';
+import { crearModuloChecklists } from './checklists.js?v=1.1.0';
+import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.1.0';
+import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.1.0';
 
 const S = { db: null, user: null, sucioC: false, sucioR: false, form: null, registro: null, envio: {} };
 // Borradores (ver borrador.js): se guardan en el móvil mientras se rellena.

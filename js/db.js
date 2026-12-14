@@ -6,9 +6,9 @@
 //  plan de acciones y datos de envío. Las respuestas de los checklists,
 //  las fotos y el registro diario NO se guardan (solo van en el PDF).
 // =====================================================================
-import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.0.9';
-import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.0.9';
-import { GRUPOS_ROTACION } from './data.js?v=1.0.9';
+import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.1.0';
+import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.1.0';
+import { GRUPOS_ROTACION } from './data.js?v=1.1.0';
 
 const emailDe = u => `${u.trim().toLowerCase()}@${DOMINIO_USUARIOS}`;
 export const usuarioValido = u => /^[a-z0-9._-]{3,30}$/.test(u);
@@ -356,6 +356,7 @@ export function crearDemoDB() {
           res: hecha ? 'Cumplida' : (off < 0 ? 'No realizada (pendiente)' : 'No realizada (pendiente)') });
       }
       if (off === 0) ots[1].res = 'Excluida: arrastrada';
+      if (off >= 0) { ots[11].tec = ''; ots[11].desc = 'OT sin técnico en las asignaciones (demo)'; }
       const comp = ots.filter(o => !o.res.startsWith('Excluida')).length, cump = ots.filter(o => o.res === 'Cumplida').length;
       const fin = new Date(l); fin.setDate(fin.getDate() + 6);
       prog.set(`${y}-${String(w).padStart(2, '0')}`, { clave: y * 100 + w, anio: y, semana: w, desde: f2(l), hasta: f2(fin), estado: off < 0 ? 'CERRADA' : off === 0 ? 'EN CURSO' : 'A PROGRAMAR',

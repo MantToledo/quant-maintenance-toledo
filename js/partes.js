@@ -7,9 +7,9 @@
 //  · Cierre de semana: plan publicado (estado en Máximo) frente a partes.
 //  Los partes se guardan en Firebase (colección "partes") 90 días.
 // =====================================================================
-import { h, toast, confirmar, pad2, isoWeek, mondayOf } from './utils.js?v=1.0.9';
-import { tr } from './i18n.js?v=1.0.9';
-import { pdfParte, SEGURIDAD_PARTE } from './pdf.js?v=1.0.9';
+import { h, toast, confirmar, pad2, isoWeek, mondayOf } from './utils.js?v=1.1.0';
+import { tr } from './i18n.js?v=1.1.0';
+import { pdfParte, SEGURIDAD_PARTE } from './pdf.js?v=1.1.0';
 
 export const TURNOS = ['Mañana', 'Tarde', 'Noche', 'Partido'];
 export const DIAS_CONSERVAR_PARTES = 90;
@@ -328,25 +328,31 @@ export function crearModuloPartes(ctx) {
       let cat = res === 'Cumplida' ? 'cump' : res.startsWith('Excluida') ? 'excl' : 'pend';
       let sub = null;
       if (cat === 'pend') sub = !pa ? 'sinparte' : pa.estado === 'F' ? 'sincerrar' : 'parte';
-      return { ...o, pa, cat, sub };
+      const sintec = cat === 'pend' && !pa && !(o.tec || '').trim();
+      return { ...o, pa, cat, sub, sintec };
     });
+    const iniTxt = s => { const m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?/.exec(s || ''); return m ? `${m[3]}/${m[2]}${m[4] ? ' ' + m[4] : ''}` : '—'; };
     const k = doc.kpi || {};
-    const n = c => ots.filter(o => o.cat === c || o.sub === c).length;
+    const enFiltro = (o, c) => c === 'todas' || o.cat === c || o.sub === c || (c === 'sintec' && o.sintec);
+    const n = c => ots.filter(o => enFiltro(o, c)).length;
     const sinCerrar = n('sincerrar'), comp = k.computables || ots.filter(o => o.cat !== 'excl').length, cump = k.cumplidas || n('cump');
     const pct = x => comp ? `${(x / comp * 100).toFixed(1)}%` : '—';
-    const FIL = [['pend', 'Pendientes'], ['sincerrar', 'F en parte, sin cerrar en Máximo'], ['sinparte', 'Sin parte'], ['cump', 'Cumplidas'], ['excl', 'Excluidas'], ['todas', 'Todas']];
+    const FIL = [['pend', 'Pendientes'], ['sincerrar', 'F en parte, sin cerrar en Máximo'], ['sinparte', 'Sin parte'], ['sintec', 'Sin técnico asignado'], ['cump', 'Cumplidas'], ['excl', 'Excluidas'], ['todas', 'Todas']];
     const lista = h('div', {}), chips = h('div', { class: 'chips filtros' });
     function pintarL() {
       chips.replaceChildren(...FIL.map(([kk, t]) => h('button', { type: 'button', class: 'chip' + (filtroCierre === kk ? ' sel' : ''), onclick: () => { filtroCierre = kk; pintarL(); } },
         `${tr(t)} (${kk === 'todas' ? ots.length : n(kk)})`)));
-      const l = ots.filter(o => filtroCierre === 'todas' || o.cat === filtroCierre || o.sub === filtroCierre)
-        .sort((a, b) => nomTec(a.tec).localeCompare(nomTec(b.tec)) || (a.ini || '').localeCompare(b.ini || ''));
+      const l = ots.filter(o => enFiltro(o, filtroCierre))
+        .sort((a, b) => (a.sintec === b.sintec ? 0 : a.sintec ? 1 : -1) || nomTec(a.tec).localeCompare(nomTec(b.tec)) || (a.ini || '').localeCompare(b.ini || ''));
       lista.replaceChildren(...(l.length ? l.map(o => h('div', { class: 'card ot-cierre ' + (o.sub || o.cat) },
         h('div', {}, h('b', {}, o.ot), ' · ', o.desc),
-        h('div', { class: 'muted' }, `${nomTec(o.tec) || '—'} · ${tr('prog.')} ${o.ini || '—'} · Máximo: ${o.estado || '—'}${o.fin ? ' · ' + tr('fin') + ' ' + o.fin : ''}`),
+        h('div', { class: 'muted' }, `${nomTec(o.tec) || '—'} · ${tr('prog.')} ${iniTxt(o.ini)} · Máximo: ${o.estado || '—'}${o.fin ? ' · ' + tr('fin') + ' ' + o.fin : ''}`),
         h('div', {}, h('span', { class: 'etq ' + (o.cat === 'cump' ? 'ok' : o.cat === 'excl' ? '' : 'mal') }, tr(o.res || '—')),
           o.pa ? h('span', { class: 'etq ' + (o.pa.estado === 'F' ? 'ok' : o.pa.estado ? 'aviso' : ''), style: { marginLeft: '6px' } },
-            `${tr('Parte')}: ${o.pa.estado || '—'} · ${fechaTxt(o.pa.fecha)} · ${o.pa.tecnico}`) : (o.cat === 'pend' ? h('span', { class: 'etq', style: { marginLeft: '6px' } }, 'Sin parte') : null)),
+            `${tr('Parte')}: ${o.pa.estado || '—'} · ${fechaTxt(o.pa.fecha)} · ${o.pa.tecnico}`) : (o.cat === 'pend' ? (o.sintec
+              ? h('span', { class: 'etq aviso', style: { marginLeft: '6px' } }, tr('Sin técnico asignado'))
+              : [h('span', { class: 'etq ok', style: { marginLeft: '6px' } }, `✔ ${tr('Asignada')}: ${nomTec(o.tec)}`),
+                 h('span', { class: 'etq', style: { marginLeft: '6px' } }, tr('Aún no está en su parte'))]) : null)),
         o.sub === 'sincerrar' ? h('div', { class: 'aviso aviso-aviso' }, 'Finalizada según el parte: falta cerrarla en Máximo.') : null,
         o.pa?.comentario ? h('div', { class: 'muted' }, `💬 ${o.pa.comentario}`) : null,
         o.cat === 'pend' && o.sub !== 'sincerrar' ? panelAsignar(o) : null))
@@ -384,7 +390,7 @@ export function crearModuloPartes(ctx) {
         h('div', { class: 'acciones-fila' }, btnOk, h('button', { type: 'button', class: 'btn-sec', onclick: () => zona.classList.add('hidden') }, 'Cancelar')),
         h('div', { class: 'muted' }, 'Se añade al parte de ese técnico, día y turno (si no existe, se crea como planificado). El técnico la verá en Parte de turno.'));
       return h('div', {}, h('button', { type: 'button', class: 'btn-sec btn-peq', onclick: () => zona.classList.toggle('hidden') },
-        o.pa && !o.pa.estado ? '👷 Reasignar / asignar a otro técnico' : '👷 Asignar a un técnico'), zona);
+        o.pa && !o.pa.estado ? '👷 Reasignar / asignar a otro técnico' : (o.tec || '').trim() ? '👷 Cambiar técnico / ponerla en un parte' : '👷 Asignar a un técnico'), zona);
     }
     pintarL();
     const ult = (resumen?.semanas || []).filter(s => s.estado === 'CERRADA').slice(-8);
@@ -397,7 +403,7 @@ export function crearModuloPartes(ctx) {
           h('div', { class: 'kpi' }, h('div', { class: 'v', style: { color: sinCerrar ? 'var(--rojo)' : '' } }, String(sinCerrar)), h('div', { class: 'l' }, 'F en parte sin cerrar en Máximo')),
           h('div', { class: 'kpi' }, h('div', { class: 'v' }, pct(cump + sinCerrar)), h('div', { class: 'l' }, 'Previsión si se cierran en Máximo'))),
         h('p', { class: 'muted' }, 'El estado en Máximo es el del último export publicado desde la Excel. Cerrar OT, cargar horas y cerrar la semana se hace en Máximo y en la Excel (ordenador).'),
-        h('p', { class: 'muted' }, 'En las OT pendientes, "👷 Asignar a un técnico" la añade a su parte de turno.')),
+        h('p', { class: 'muted' }, `${tr('Asignadas desde la Excel (1a/1b)')}: ${ots.filter(o => (o.tec || '').trim()).length} · ${tr('sin técnico')}: ${n('sintec')}. ${tr('Las asignadas se ven en verde; el técnico las añade en Parte de turno → Añadir del plan. "👷 Asignar a un técnico" solo hace falta en las que no tienen técnico o para cambiarlo.')}`)),
       chips, lista,
       ult.length ? h('div', { class: 'card' }, h('h3', {}, 'Últimas semanas cerradas'),
         h('table', { class: 't' }, h('thead', {}, h('tr', {}, h('th', {}, 'Semana'), h('th', {}, 'Cumplidas'), h('th', {}, '%'))),
