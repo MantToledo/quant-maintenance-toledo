@@ -117,7 +117,7 @@ export const GRUPOS_ROTACION = [[1, 2], [3], [4, 6], [5]];
 // pagina       -> página del PDF (1 o 2)
 // ---------------------------------------------------------------------
 export const REGISTRO = [
-  { area: 'Sala Calderas VAPOR', pagina: 1, grupos: [
+  { area: 'Sala Calderas VAPOR', prod: true, pagina: 1, grupos: [   // sin producción: NA - No aplica (14/12/2026)
     { titulo: 'CALDERA DE VAPOR', items: [
       { n: 'Bombas', d: 'Revisar las posibles fugas' },
       { n: 'Presión vapor', d: 'Revisar presión vapor. Presión teórica: 5,5-7 bar.', valores: [{ k: 'valor', l: 'Valor real', u: 'bar' }] },

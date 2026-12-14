@@ -467,3 +467,27 @@ p.c { text-align: center; }
 .num-signo { display: flex; gap: 6px; }
 .num-signo button { flex: 0 0 52px; font-size: 20px; padding: 0; }
 .num-signo input { flex: 1; }
+
+/* v1.8.0 · OT no planificadas sin finalizar y pasar a otro técnico */
+.pasar-a { margin-top: 8px; padding: 8px; border-radius: 8px; background: rgba(36,148,162,.08); }
+.pasar-a select { width: 100%; }
+.item-plan.noplan { border-left: 4px solid #E0B800; padding-left: 8px; }
+.card.ot-cierre.noplan { border-left: 5px solid #E0B800; }
+.card.pasadas { border-left: 5px solid #F53F5B; background: #FDECEF; }
+.card.pasadas h3 { color: #C4122F; }
+.card.tarea.prioritaria { border: 2px solid #F53F5B; background: #FFF4F6; }
+.etq.prio { display: inline-block; margin-bottom: 6px; font-weight: 700; }
+
+.nota-pase { margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: #FFF6CC; border-left: 4px solid #E0B800; font-size: .95em; }
+/* desempeño de los técnicos */
+.tabla-scroll { overflow-x: auto; }
+.t-desemp td, .t-desemp th { white-space: nowrap; text-align: center; }
+.t-desemp td:first-child, .t-desemp th:first-child { text-align: left; min-width: 150px; }
+.t-desemp tbody tr { cursor: pointer; }
+.t-desemp tr.sel td { background: #E6F1F3; }
+.t-desemp tr.total td { font-weight: 700; border-top: 2px solid #002C5F; }
+.t-desemp .n-ok { color: #00A35A; font-weight: 700; } .t-desemp .n-info { color: #2494A2; font-weight: 700; } .t-desemp .n-mal { color: #F53F5B; font-weight: 700; }
+.barra-est { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: #E0E1DD; margin-top: 4px; min-width: 120px; }
+.barra-est span { display: block; height: 100%; }
+.leyenda-est { display: flex; gap: 12px; flex-wrap: wrap; font-size: .9em; margin: 6px 0; }
+.leyenda-est i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }

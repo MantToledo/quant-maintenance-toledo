@@ -1,22 +1,23 @@
 // =====================================================================
 //  Quant Maintenance - Toledo · aplicación principal
 // =====================================================================
-import { APP_NOMBRE } from './config.js?v=1.1.0';
-const APP_VERSION = '1.1.0';   // versión de la app (config.js ya no la define)
-import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.1.0';
-import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.1.0';
+import { APP_NOMBRE } from './config.js?v=1.2.0';
+const APP_VERSION = '1.2.0';   // versión de la app (config.js ya no la define)
+import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.2.0';
+import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.2.0';
 import { h, toast, confirmar, isoWeek, weeksInYear, weekKey, asigId, rangoSemana, pad2, fmtDate, fmtDateTime,
-  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.1.0';
-import { crearModuloRCA } from './rca.js?v=1.1.0';
-import { crearModuloMas } from './mas.js?v=1.1.0';
-import { iniciarTraduccion, tr } from './i18n.js?v=1.1.0';
-import { crearModuloSolicitudes } from './solicitudes.js?v=1.1.0';
-import { crearModuloPartes } from './partes.js?v=1.1.0';
-import { crearModuloPermisos } from './permisos.js?v=1.1.0';
-import { crearModuloAlmacen } from './almacen.js?v=1.1.0';
-import { crearModuloChecklists } from './checklists.js?v=1.1.0';
-import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.1.0';
-import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.1.0';
+  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.2.0';
+import { crearModuloRCA } from './rca.js?v=1.2.0';
+import { crearModuloMas } from './mas.js?v=1.2.0';
+import { iniciarTraduccion, tr } from './i18n.js?v=1.2.0';
+import { crearModuloSolicitudes } from './solicitudes.js?v=1.2.0';
+import { crearModuloPartes } from './partes.js?v=1.2.0';
+import { crearModuloDesempeno } from './desempeno.js?v=1.2.0';
+import { crearModuloPermisos } from './permisos.js?v=1.2.0';
+import { crearModuloAlmacen } from './almacen.js?v=1.2.0';
+import { crearModuloChecklists } from './checklists.js?v=1.2.0';
+import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.2.0';
+import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.2.0';
 
 const S = { db: null, user: null, sucioC: false, sucioR: false, form: null, registro: null, envio: {} };
 // Borradores (ver borrador.js): se guardan en el móvil mientras se rellena.
@@ -31,7 +32,7 @@ const MOD_5S = false, MOD_REGISTRO_OLVEGA = false;
 let RCA = null;   // módulo RCA (se crea en iniciar)
 let SOL = null;   // módulo solicitud de material
 let MAS = null;
-let PAR = null;
+let PAR = null, DES;
 let PER = null;   // permisos de trabajo TGT
 let ALM = null;   // almacén de repuestos
 let CHK = null;   // registro diario Toledo (check lists)   // parte de turno y cierre de semana   // apartado Más (ayuda, apariencia, idioma, soporte, sincronización)
@@ -52,6 +53,7 @@ async function iniciar() {
   SOL = crearModuloSolicitudes({ S, pintar, navegar, mensajeError, enrutar, vistaCompartir });
   CHK = crearModuloChecklists({ S, navegar, esSup, mensajeError });
   PAR = crearModuloPartes({ S, pintar, navegar, esSup, enrutar, mensajeError, vistaCompartir });
+  DES = crearModuloDesempeno({ S, pintar, navegar, mensajeError, vistaCompartir });
   PER = crearModuloPermisos({ S, pintar, navegar, vistaCompartir, mensajeError, esSup, PLANTA: 'Toledo' });
   ALM = crearModuloAlmacen({ S, pintar, navegar, vistaCompartir, mensajeError, esSup, PLANTA: 'Toledo' });
   MAS = crearModuloMas({ S, pintar, navegar, enrutar, esSup, SOL, PAR, APP_VERSION, vistaCuenta, vistaUsuarios, cerrarSesion });
@@ -166,6 +168,7 @@ async function enrutar() {
       if (b === 'partes') return pintarSi(await PAR.vistaSupPartes(c));
       if (b === 'parte') return pintarSi(await PAR.editor(c, 'sup'));
       if (b === 'cierre') return pintarSi(await PAR.vistaCierre(c));
+      if (b === 'desempeno') return pintarSi(await DES.vista(c));
       if (b === 'permisos') return pintarSi(h('div', { class: 'migas' }, h('a', { class: 'btn btn-sec btn-peq', href: '#/sup' }, '◀ Supervisor')), await PER.vistaSup(c));
       const tabs = tabsSup(b);
       if (b === 'stats') return pintarSi(tabs, await vistaStats(c));
@@ -203,6 +206,7 @@ async function vistaSupInicio() {
       tile('#/sup/rca', '🔍', 'RCA', 'Umbrales, registro y Pareto de paros', null, '#F53F5B'),
       tile('#/sup/partes', '🗒', 'Planificar Partes', 'Planificar el día de cada técnico y ver lo registrado', null, '#2494A2'),
       tile('#/sup/cierre', '🏁', 'Cierre de semana', 'Plan publicado frente a partes y estado en Máximo', null, '#00C46B'),
+      tile('#/sup/desempeno', '📈', 'Desempeño de los técnicos', 'Finalizadas, completadas en Máximo, en seguimiento y pasadas a compañeros', null, '#002C5F'),
       tile('#/sup/permisos', '🦺', 'Permisos de trabajo', 'Permisos abiertos y cerrados de los técnicos', bPer, '#C00000')));
 }
 
@@ -513,11 +517,11 @@ function vistaRegistro() {
     const cnt = h('span', { class: 'cnt' });
     const items = a.grupos.flatMap((g, gi) => g.items.map((_, ii) => `${ai}-${gi}-${ii}`));
     const na = () => a.prod && !R.produccion;
-    const upd = () => { cnt.textContent = na() ? 'No aplica' : `${items.filter(k => R.respuestas[k]?.estado).length}/${items.length}`; };
+    const upd = () => { cnt.textContent = na() ? 'NA - No aplica' : `${items.filter(k => R.respuestas[k]?.estado).length}/${items.length}`; };
     contadores.push(upd); upd();
     const cuerpo = h('div', { class: 'cuerpo' });
     const pintarCuerpo = () => {
-      if (na()) { rc(cuerpo, h('p', { class: 'muted' }, 'Sección solo para días de producción. Marque "Día de producción" arriba para rellenarla.')); return; }
+      if (na()) { rc(cuerpo, h('p', { class: 'muted' }, 'NA - No aplica: día sin producción. Si hay producción, marque "Día de producción" arriba para rellenarla.')); return; }
       rc(cuerpo, ...kids([
         h('button', { class: 'btn-sec btn-peq', onclick: () => { items.forEach(k => { (R.respuestas[k] ||= {}).estado = 'C'; }); marcar(); pintarCuerpo(); upd(); } }, '✓ Marcar todo conforme'),
         a.grupos.map((g, gi) => [h('div', { class: 'grupo-tit' }, g.titulo), g.items.map((it, ii) => {
@@ -554,7 +558,7 @@ function vistaRegistro() {
       h('div', { class: 'grid2' },
         h('div', {}, h('label', {}, 'Fecha'), h('input', { type: 'date', value: R.fecha, onchange: e => { R.fecha = e.target.value; marcar(); } })),
         h('div', {}, h('label', {}, 'Técnico'), h('input', { value: S.user.nombre, disabled: true }))),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: R.produccion, onchange: e => { R.produccion = e.target.checked; marcar(); areas.forEach(a => a._repintar()); } }), 'Día de producción (Fabricación, Saladero, Envasadora, Encajado)')),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: R.produccion, onchange: e => { R.produccion = e.target.checked; marcar(); areas.forEach(a => a._repintar()); } }), 'Día de producción (Sala Calderas VAPOR, Fabricación, Saladero, Envasadora, Encajado)')),
     areas,
     h('div', { class: 'card' }, h('label', {}, 'Observaciones generales'),
       h('textarea', { value: R.obsGenerales, oninput: e => { R.obsGenerales = e.target.value; marcar(); } })),
@@ -617,7 +621,7 @@ function vistaCuenta() {
 }
 
 // ============================================================ SUPERVISOR
-const TITULOS_SUP = { plan: 'Planificar 5S', stats: 'Estadística 5S', acciones: 'Plan de acción 5S', solicitudes: 'Solicitudes de los técnicos', rca: 'RCA', partes: 'Planificar Partes', cierre: 'Cierre de semana' };
+const TITULOS_SUP = { plan: 'Planificar 5S', stats: 'Estadística 5S', acciones: 'Plan de acción 5S', solicitudes: 'Solicitudes de los técnicos', rca: 'RCA', partes: 'Planificar Partes', cierre: 'Cierre de semana', desempeno: 'Desempeño de los técnicos' };
 function tabsSup(actual = 'plan') {
   return h('div', { class: 'migas' }, h('a', { class: 'btn btn-sec btn-peq', href: '#/sup' }, '◀ Supervisor'), h('span', { class: 'migas-t' }, TITULOS_SUP[actual || 'plan'] || ''));
 }

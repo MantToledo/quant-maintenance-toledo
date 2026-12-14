@@ -1,10 +1,10 @@
 // =====================================================================
 //  Generación de PDF (jsPDF + AutoTable, en el propio móvil).
 // =====================================================================
-import { cargarImagen, fmtDate, fmtDateTime, rangoSemana, pad2, weeksInYear } from './utils.js?v=1.1.0';
-import { ZONAS, REGISTRO, ESCALA, MESES } from './data.js?v=1.1.0';
-import { APP_NOMBRE } from './config.js?v=1.1.0';
-import { envolverPDF } from './i18n.js?v=1.1.0';
+import { cargarImagen, fmtDate, fmtDateTime, rangoSemana, pad2, weeksInYear } from './utils.js?v=1.2.0';
+import { ZONAS, REGISTRO, ESCALA, MESES } from './data.js?v=1.2.0';
+import { APP_NOMBRE } from './config.js?v=1.2.0';
+import { envolverPDF } from './i18n.js?v=1.2.0';
 
 export const C = {
   azul: [0, 44, 95], verde: [0, 196, 107], rojo: [245, 63, 91], amarillo: [255, 220, 65],
@@ -218,10 +218,10 @@ function construirRegistro({ fecha, tecnico, produccion, respuestas, obsGenerale
           const obs = [vals, r.obs].filter(Boolean).join(vals && r.obs ? '\n' : '');
           body.push([
             it.n, it.d,
-            na ? { content: 'N/A', colSpan: 2, styles: { halign: 'center', textColor: C.grisM } }
+            na ? { content: 'NA', colSpan: 2, styles: { halign: 'center', textColor: C.grisM } }
               : { content: r.estado === 'C' ? 'X' : '', styles: r.estado === 'C' ? { fillColor: C.verdeSuave, fontStyle: 'bold', halign: 'center' } : { halign: 'center' } },
             ...(na ? [] : [{ content: r.estado === 'NC' ? 'X' : '', styles: r.estado === 'NC' ? { fillColor: C.rojoSuave, fontStyle: 'bold', halign: 'center' } : { halign: 'center' } }]),
-            na ? 'Día sin producción' : obs,
+            na ? 'No aplica (día sin producción)' : obs,
           ]);
         });
       });
@@ -439,7 +439,7 @@ export async function pdfParte(p) {
     let m = (c * 60 + d) - (a * 60 + b); if (m < 0) m += 1440;
     return `${Math.floor(m / 60)}:${pad2(m % 60)}`;
   };
-  const body = (p.tareas || []).map(t => [t.ot || '', t.desc || '', t.horaIni || t.horaFin ? `${t.horaIni || '—'} / ${t.horaFin || '—'}` : '',
+  const body = (p.tareas || []).map(t => [t.ot || '', (t.prioritaria ? '[PRIORITARIA] ' : '') + (t.noPlan ? '[NO PLANIFICADA] ' : '') + (t.desc || '') + (t.continuaDe ? `\n(continúa de ${t.continuaDe})` : '') + (t.pasarA && t.estado !== 'F' ? `\n(pasada a ${t.pasarANombre}${t.notaPase ? ': ' + t.notaPase : ''})` : '') + (t.notaRecibida ? `\n(nota de ${t.pasadaPor}: ${t.notaRecibida})` : ''), t.horaIni || t.horaFin ? `${t.horaIni || '—'} / ${t.horaFin || '—'}` : '',
     dur(t), t.estado || '', t.parada ? `${t.parada} min` : '', '', t.comentario || '']);
   while (body.length < 8) body.push(['', '', '', '', '', '', '', '']);
   doc.autoTable({

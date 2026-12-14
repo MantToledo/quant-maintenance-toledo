@@ -6,7 +6,7 @@
 //  movimiento; leído desde la app, añade el artículo al movimiento.
 // =====================================================================
 import qrcode from '../lib/qrcode.mjs?v=1.0.9';
-import { h, toast } from './utils.js?v=1.1.0';
+import { h, toast } from './utils.js?v=1.2.0';
 
 export const urlQR = id => `${location.origin}${location.pathname}#/almacen/qr/${encodeURIComponent(id)}`;
 // Texto leído → id del artículo (acepta la URL completa o solo el código)

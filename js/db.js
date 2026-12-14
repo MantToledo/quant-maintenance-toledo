@@ -6,9 +6,9 @@
 //  plan de acciones y datos de envío. Las respuestas de los checklists,
 //  las fotos y el registro diario NO se guardan (solo van en el PDF).
 // =====================================================================
-import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.1.0';
-import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.1.0';
-import { GRUPOS_ROTACION } from './data.js?v=1.1.0';
+import { FIREBASE_CONFIG, DOMINIO_USUARIOS } from './config.js?v=1.2.0';
+import { asigId, isoWeek, weeksInYear } from './utils.js?v=1.2.0';
+import { GRUPOS_ROTACION } from './data.js?v=1.2.0';
 
 const emailDe = u => `${u.trim().toLowerCase()}@${DOMINIO_USUARIOS}`;
 export const usuarioValido = u => /^[a-z0-9._-]{3,30}$/.test(u);
@@ -365,6 +365,13 @@ export function crearDemoDB() {
       if (off === 0) {
         // parte de hoy de Javier, planificado por el supervisor
         const hoyS = f2(new Date());
+        const ayerD = new Date(); ayerD.setDate(ayerD.getDate() - 1); const ayerS = f2(ayerD);
+        partes.set(`${ayerS}_fsoriano_tarde`, { fecha: ayerS, turno: 'Tarde', usuario: 'fsoriano', tecnico: 'Francisco Soriano', estado: 'entregado', creadoPor: 'Francisco Soriano',
+          tareas: [
+            { id: 'tf1', origen: 'tecnico', noPlan: true, ot: 'ES3329911', desc: 'Avería bomba de vacío envasadora L2 - cambio de rodamientos', horaIni: '16:00', horaFin: '21:30', estado: 'P', parada: '45', comentario: 'Falta montar el acoplamiento; rodamiento nuevo en la caja de la máquina', pasarA: 'jlumbreras', pasarANombre: 'Javier Lumbreras', notaPase: 'Rodamientos 6205 en la caja junto a la máquina. Consignar L2 con el encargado antes de abrir.' },
+            { id: 'tf2', origen: 'tecnico', noPlan: true, ot: '', desc: 'Fuga de agua en manguera de limpieza saladero', horaIni: '21:30', horaFin: '22:00', estado: 'S', parada: '', comentario: 'Pendiente de racor 3/4' },
+            { id: 'tf3', origen: 'tecnico', noPlan: true, ot: 'ES3329912', desc: 'Ajuste de sensor de cinta encajado', horaIni: '14:00', horaFin: '15:00', estado: 'F', parada: '', comentario: '' }],
+          seguridad: { ok: true }, cambioTurno: '', actualizado: new Date().toISOString(), actualizadoPor: 'Francisco Soriano' });
         partes.set(`${hoyS}_jlumbreras_manana`, { fecha: hoyS, turno: 'Mañana', usuario: 'jlumbreras', tecnico: 'Javier Lumbreras', estado: 'planificado', creadoPor: 'Supervisor Demo',
           tareas: [
             { id: 't1', origen: 'fija', ot: '', desc: 'PREVENTIVOS', horaIni: '', horaFin: '', estado: '', parada: '', comentario: '' },
