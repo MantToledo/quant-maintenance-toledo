@@ -1,23 +1,23 @@
 // =====================================================================
 //  Quant Maintenance - Toledo · aplicación principal
 // =====================================================================
-import { APP_NOMBRE } from './config.js?v=1.2.0';
-const APP_VERSION = '1.2.0';   // versión de la app (config.js ya no la define)
-import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.2.0';
-import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.2.0';
+import { APP_NOMBRE } from './config.js?v=1.2.1';
+const APP_VERSION = '1.2.1';   // versión de la app (config.js ya no la define)
+import { crearFirebaseDB, crearDemoDB, firebaseConfigurado, mensajeError, usuarioValido } from './db.js?v=1.2.1';
+import { ZONAS, REGISTRO, GRUPOS_ROTACION, ESCALA, MESES } from './data.js?v=1.2.1';
 import { h, toast, confirmar, isoWeek, weeksInYear, weekKey, asigId, rangoSemana, pad2, fmtDate, fmtDateTime,
-  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.2.0';
-import { crearModuloRCA } from './rca.js?v=1.2.0';
-import { crearModuloMas } from './mas.js?v=1.2.0';
-import { iniciarTraduccion, tr } from './i18n.js?v=1.2.0';
-import { crearModuloSolicitudes } from './solicitudes.js?v=1.2.0';
-import { crearModuloPartes } from './partes.js?v=1.2.0';
-import { crearModuloDesempeno } from './desempeno.js?v=1.2.0';
-import { crearModuloPermisos } from './permisos.js?v=1.2.0';
-import { crearModuloAlmacen } from './almacen.js?v=1.2.0';
-import { crearModuloChecklists } from './checklists.js?v=1.2.0';
-import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.2.0';
-import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.2.0';
+  todayISO, comprimirFoto, monthOfWeek } from './utils.js?v=1.2.1';
+import { crearModuloRCA } from './rca.js?v=1.2.1';
+import { crearModuloMas } from './mas.js?v=1.2.1';
+import { iniciarTraduccion, tr } from './i18n.js?v=1.2.1';
+import { crearModuloSolicitudes } from './solicitudes.js?v=1.2.1';
+import { crearModuloPartes } from './partes.js?v=1.2.1';
+import { crearModuloDesempeno } from './desempeno.js?v=1.2.1';
+import { crearModuloPermisos } from './permisos.js?v=1.2.1';
+import { crearModuloAlmacen } from './almacen.js?v=1.2.1';
+import { crearModuloChecklists } from './checklists.js?v=1.2.1';
+import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.2.1';
+import { pdfChecklist, pdfRegistro, pdfCumplimiento, pdfPlanAcciones, precargarLogos } from './pdf.js?v=1.2.1';
 
 const S = { db: null, user: null, sucioC: false, sucioR: false, form: null, registro: null, envio: {} };
 // Borradores (ver borrador.js): se guardan en el móvil mientras se rellena.
@@ -206,7 +206,7 @@ async function vistaSupInicio() {
       tile('#/sup/rca', '🔍', 'RCA', 'Umbrales, registro y Pareto de paros', null, '#F53F5B'),
       tile('#/sup/partes', '🗒', 'Planificar Partes', 'Planificar el día de cada técnico y ver lo registrado', null, '#2494A2'),
       tile('#/sup/cierre', '🏁', 'Cierre de semana', 'Plan publicado frente a partes y estado en Máximo', null, '#00C46B'),
-      tile('#/sup/desempeno', '📈', 'Desempeño de los técnicos', 'Finalizadas, completadas en Máximo, en seguimiento y pasadas a compañeros', null, '#002C5F'),
+      tile('#/sup/desempeno', '📈', 'Estadísticas de las OTs', 'Finalizadas, completadas en Máximo, en seguimiento y pasadas a compañeros', null, '#002C5F'),
       tile('#/sup/permisos', '🦺', 'Permisos de trabajo', 'Permisos abiertos y cerrados de los técnicos', bPer, '#C00000')));
 }
 
@@ -621,7 +621,7 @@ function vistaCuenta() {
 }
 
 // ============================================================ SUPERVISOR
-const TITULOS_SUP = { plan: 'Planificar 5S', stats: 'Estadística 5S', acciones: 'Plan de acción 5S', solicitudes: 'Solicitudes de los técnicos', rca: 'RCA', partes: 'Planificar Partes', cierre: 'Cierre de semana', desempeno: 'Desempeño de los técnicos' };
+const TITULOS_SUP = { plan: 'Planificar 5S', stats: 'Estadística 5S', acciones: 'Plan de acción 5S', solicitudes: 'Solicitudes de los técnicos', rca: 'RCA', partes: 'Planificar Partes', cierre: 'Cierre de semana', desempeno: 'Estadísticas de las OTs' };
 function tabsSup(actual = 'plan') {
   return h('div', { class: 'migas' }, h('a', { class: 'btn btn-sec btn-peq', href: '#/sup' }, '◀ Supervisor'), h('span', { class: 'migas-t' }, TITULOS_SUP[actual || 'plan'] || ''));
 }

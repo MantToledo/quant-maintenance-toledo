@@ -1,12 +1,12 @@
 // =====================================================================
-//  Desempeño de los técnicos (supervisores) · v1.8.0
+//  Estadísticas de las OTs (supervisores) · v1.8.0
 //  Fuente: partes de turno (se conservan 90 días) + plan publicado desde la Excel
 //  (estado en Máximo de las OT del plan). Cuenta REGISTROS de trabajo: una OT
 //  continuada en varios partes cuenta una vez en cada parte.
 // =====================================================================
-import { h, toast, pad2, isoWeek } from './utils.js?v=1.2.0';
-import { tr } from './i18n.js?v=1.2.0';
-import { escribirXLSX, ESTILO } from './xlsx-mini.js?v=1.2.0';
+import { h, toast, pad2, isoWeek } from './utils.js?v=1.2.1';
+import { tr } from './i18n.js?v=1.2.1';
+import { escribirXLSX, ESTILO } from './xlsx-mini.js?v=1.2.1';
 
 const FIJAS = ['PREVENTIVOS', 'DEPURADORA + REGISTRO DIARIO', 'TRABAJOS TURNO'];
 const TURNOS = ['Mañana', 'Tarde', 'Noche', 'Partido'];
@@ -39,7 +39,7 @@ export function crearModuloDesempeno({ S, navegar, pintar, vistaCompartir, mensa
       ['Este mes', hoyS.slice(0, 8) + '01', hoyS], ['Últimos 90 días', sumarDias(hoyS, -89), hoyS]];
     const inD = h('input', { type: 'date', value: desde, max: hoyS }), inH = h('input', { type: 'date', value: hasta, max: hoyS });
     const cab = h('div', {},
-      h('div', { class: 'migas' }, h('a', { class: 'btn btn-sec btn-peq', href: '#/sup' }, '◀ Supervisor'), h('span', { class: 'migas-t' }, 'Desempeño de los técnicos')),
+      h('div', { class: 'migas' }, h('a', { class: 'btn btn-sec btn-peq', href: '#/sup' }, '◀ Supervisor'), h('span', { class: 'migas-t' }, 'Estadísticas de las OTs')),
       h('div', { class: 'card' },
         h('div', { class: 'chips' }, RAP.map(([t, a, b]) => h('button', { type: 'button', class: 'chip' + (a === desde && b === hasta ? ' sel' : ''), onclick: () => ir(a, b) }, tr(t)))),
         h('div', { class: 'grid2' }, h('div', {}, h('label', {}, 'Desde'), inD), h('div', {}, h('label', {}, 'Hasta'), inH)),
@@ -125,8 +125,8 @@ export function crearModuloDesempeno({ S, navegar, pintar, vistaCompartir, mensa
       lista.forEach(s => s.det.forEach(x => detF.push([s.nombre, x.fecha, x.turno, x.ot, x.desc, x.estado, x.mx, x.mxCerrada ? 'Sí' : '', x.np ? 'Sí' : '', x.pasada ? x.pasarA : '', x.pasadaPor, x.continuaDe, x.notaPase, Math.round(x.min / 6) / 10, x.comentario])));
       const f = new File([escribirXLSX([{ nombre: 'Resumen', filas: res, anchos: [24, 8, 10, 10, 12, 8, 14, 13, 12, 14, 10, 13, 10, 13, 8] },
         { nombre: 'Detalle', filas: detF, anchos: [22, 11, 9, 12, 45, 10, 12, 12, 11, 18, 18, 30, 35, 7, 40] }])],
-        `Desempeno_tecnicos_${desde}_${hasta}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-      pintar(vistaCompartir(f, { asunto: `Desempeño de los técnicos ${desde} – ${hasta}`, texto: `Desempeño de los técnicos del ${desde} al ${hasta}.`, alFinalizar: () => ir(desde, hasta, tecSel), textoFin: tr('Volver') }));
+        `Estadisticas_OTs_${desde}_${hasta}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      pintar(vistaCompartir(f, { asunto: `Estadísticas de las OTs ${desde} – ${hasta}`, texto: `Estadísticas de las OTs del ${desde} al ${hasta}.`, alFinalizar: () => ir(desde, hasta, tecSel), textoFin: tr('Volver') }));
     };
     return h('div', {}, cab,
       h('div', { class: 'card' }, h('h2', {}, `${tr('Equipo')} · ${fTxt(desde)} – ${fTxt(hasta)}`),

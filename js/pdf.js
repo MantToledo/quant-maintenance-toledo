@@ -1,10 +1,10 @@
 // =====================================================================
 //  Generación de PDF (jsPDF + AutoTable, en el propio móvil).
 // =====================================================================
-import { cargarImagen, fmtDate, fmtDateTime, rangoSemana, pad2, weeksInYear } from './utils.js?v=1.2.0';
-import { ZONAS, REGISTRO, ESCALA, MESES } from './data.js?v=1.2.0';
-import { APP_NOMBRE } from './config.js?v=1.2.0';
-import { envolverPDF } from './i18n.js?v=1.2.0';
+import { cargarImagen, fmtDate, fmtDateTime, rangoSemana, pad2, weeksInYear } from './utils.js?v=1.2.1';
+import { ZONAS, REGISTRO, ESCALA, MESES } from './data.js?v=1.2.1';
+import { APP_NOMBRE } from './config.js?v=1.2.1';
+import { envolverPDF } from './i18n.js?v=1.2.1';
 
 export const C = {
   azul: [0, 44, 95], verde: [0, 196, 107], rojo: [245, 63, 91], amarillo: [255, 220, 65],

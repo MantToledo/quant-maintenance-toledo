@@ -4,7 +4,7 @@ export const EN = {
 "Nota para":"Note for",
 "Qué falta, dónde está el material, precauciones…":"What is left, where the material is, precautions…",
 "Nota de":"Note from",
-"Desempeño de los técnicos":"Technician performance",
+"Estadísticas de las OTs":"WO statistics",
 "Finalizadas, completadas en Máximo, en seguimiento y pasadas a compañeros":"Finished, completed in Maximo, in follow-up and handed over",
 "Semana anterior":"Previous week",
 "Últimas 4 semanas":"Last 4 weeks",

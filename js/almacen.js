@@ -6,13 +6,13 @@
 //   · Supervisor: valores, inventario valorado (Excel/PDF), recuento, anulaciones, etiquetas
 //  Los valores (precios) están en otra colección que solo leen los supervisores.
 // =====================================================================
-import { h, toast, confirmar, fmtDate, fmtDateTime, pad2, comprimirFoto } from './utils.js?v=1.2.0';
-import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.2.0';
-import { parseUbic, normUbic, textoUbic, claveUbic, svgMapa } from './almacen-mapa.js?v=1.2.0';
-import { urlQR, idDeQR, qrCanvas, etiquetaCanvas, canvasAArchivo, escanearQR } from './almacen-qr.js?v=1.2.0';
-import { escribirXLSX, leerXLSX, ESTILO, colLetra } from './xlsx-mini.js?v=1.2.0';
-import { pdfInventario, pdfEtiquetas } from './pdf.js?v=1.2.0';
-import { DEF_EQUIPOS } from './sol-data.js?v=1.2.0';
+import { h, toast, confirmar, fmtDate, fmtDateTime, pad2, comprimirFoto } from './utils.js?v=1.2.1';
+import { guardarDiferido, leerBorrador, borrarBorrador, cancelarDiferido } from './borrador.js?v=1.2.1';
+import { parseUbic, normUbic, textoUbic, claveUbic, svgMapa } from './almacen-mapa.js?v=1.2.1';
+import { urlQR, idDeQR, qrCanvas, etiquetaCanvas, canvasAArchivo, escanearQR } from './almacen-qr.js?v=1.2.1';
+import { escribirXLSX, leerXLSX, ESTILO, colLetra } from './xlsx-mini.js?v=1.2.1';
+import { pdfInventario, pdfEtiquetas } from './pdf.js?v=1.2.1';
+import { DEF_EQUIPOS } from './sol-data.js?v=1.2.1';
 
 const rc = (el, ...c) => el.replaceChildren(...c.flat(Infinity).filter(x => x !== null && x !== undefined && x !== false && x !== ''));
 const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
